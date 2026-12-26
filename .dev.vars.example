@@ -1,6 +1,0 @@
-# Copy to .dev.vars for local use. In production use: wrangler secret put NAME
-ANTHROPIC_API_KEY=
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-# 32 random bytes, base64: node -e "console.log(crypto.randomBytes(32).toString('base64'))"
-TOKEN_ENCRYPTION_KEY=
