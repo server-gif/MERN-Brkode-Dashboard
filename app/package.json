@@ -1,0 +1,20 @@
+{
+  "name": "shortlink",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "setup": "npm run assets && wrangler d1 migrations apply shortlink --local",
+    "dev": "npm run setup && wrangler dev",
+    "invite": "node scripts/invite.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "qrcode-generator": "^2.0.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

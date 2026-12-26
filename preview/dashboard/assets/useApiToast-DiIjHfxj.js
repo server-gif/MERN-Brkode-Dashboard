@@ -1,0 +1,1 @@
+import{bE as o}from"./index-BvvH8HOs.js";function i(){const r=o();return{success:(e,s)=>r.add({severity:"success",summary:e,detail:s,life:2500}),info:(e,s)=>r.add({severity:"info",summary:e,detail:s,life:2500}),error:(e,s)=>r.add({severity:"error",summary:e,detail:s,life:4e3})}}export{i as u};

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%237c3aed'/%3E%3Cpath d='M13.8 10.2a4 4 0 00-5.6 0l-4 4a4 4 0 105.6 5.6l1.1-1.1m-.8-4.9a4 4 0 005.6 0l4-4a4 4 0 00-5.6-5.6l-1.1 1.1' stroke='white' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+    <title>ShortLink Dashboard</title>
+    <!-- Apply the saved theme before the app boots so a dark-mode reload never
+         flashes white. Keep the storage key in sync with useTheme.ts. -->
+    <script>
+      try {
+        var m = localStorage.getItem('sl.theme');
+        var d = m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        if (d) document.documentElement.classList.add('dark');
+        document.documentElement.style.colorScheme = d ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/dashboard/assets/index-BvvH8HOs.js"></script>
+    <link rel="stylesheet" crossorigin href="/dashboard/assets/index-ZS7_10Cn.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

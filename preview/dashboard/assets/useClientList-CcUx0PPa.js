@@ -1,0 +1,1 @@
+import{b as n,I as i}from"./index-BvvH8HOs.js";function c(s,u){const t=i(""),e=n(()=>{const r=s.value??[],o=t.value.trim().toLowerCase();return o?r.filter(a=>u.match(a,o)):r});return{query:t,filtered:e,total:n(()=>e.value.length)}}export{c as u};

@@ -1,0 +1,1 @@
+import{V as t}from"./index-BvvH8HOs.js";const o={list:()=>t.get("/api/v1/domains").then(a=>a.data),activity:()=>t.get("/api/v1/domains/activity").then(a=>a.data),create:a=>t.post("/api/v1/domains",{host:a}).then(i=>i.data),verify:a=>t.post(`/api/v1/domains/${a}/verify`).then(i=>i.data),remove:a=>t.del(`/api/v1/domains/${a}`)};export{o as d};

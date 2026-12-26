@@ -1,4 +1,9 @@
 node_modules/
 .wrangler/
 .dev.vars
-public/
+.env
+.screenshots/
+# Local data: accounts with password hashes. server.mjs creates it again.
+preview/data.json
+preview/api-real-responses*.json
+preview/collect-real-api.js
