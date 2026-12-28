@@ -1,6 +1,7 @@
 import { Fail, checkPassword, cookie, hashPassword, json, now, sha256, token, uuid } from './lib.js';
 
 const DAYS = 30;
+const MAX_BAD_CODES = 5, HOUR = 36e5; // wrong invite codes from one address within an hour, then an hour's block
 const DUMMY = `${btoa('0'.repeat(16))}:${btoa('0'.repeat(32))}`; // same work when the user does not exist
 const text = (v) => (typeof v === 'string' ? v : '');
 const setCookie = (url, value, maxAge) =>
@@ -36,7 +37,8 @@ export async function auth(req, env, url, action, body) {
   }
   if (!['login', 'register', 'change-password'].includes(action)) throw new Fail(404, 'Not found');
 
-  const { success } = await env.AUTH_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'local' });
+  const ip = req.headers.get('CF-Connecting-IP') || 'local';
+  const { success } = await env.AUTH_LIMIT.limit({ key: ip });
   if (!success) throw new Fail(429, 'Too many attempts. Wait a minute and try again.');
   const username = text(body.username).trim(), password = text(body.password);
 
@@ -48,11 +50,13 @@ export async function auth(req, env, url, action, body) {
   }
 
   if (action === 'register') {
+    const block = await env.DB.prepare('SELECT blocked_until FROM register_attempts WHERE ip = ?').bind(ip).first();
+    if (block?.blocked_until > Date.now()) throw registerBlocked(block.blocked_until);
     if (username.length < 3 || username.length > 100) throw new Fail(400, 'Username needs 3 to 100 characters', { fields: { username: 'Use 3 to 100 characters' } });
     checkLength(password, 'password');
     const code = await sha256(text(body.registration_code).trim());
-    const bad = () => new Fail(400, 'This invite code is not valid or was already used', { fields: { code: 'Not valid' } });
-    if (!(await env.DB.prepare('SELECT 1 FROM invite_codes WHERE code_hash = ? AND used_at IS NULL').bind(code).first())) throw bad();
+    const bad = async () => await countBadCode(env, ip) ?? new Fail(400, 'This invite code is not valid or was already used', { fields: { code: 'Not valid' } });
+    if (!(await env.DB.prepare('SELECT 1 FROM invite_codes WHERE code_hash = ? AND used_at IS NULL').bind(code).first())) throw await bad();
     const user = { id: uuid(), username, created_at: now() };
     let created;
     try { // one transaction, so an invite code can never create two accounts
@@ -66,7 +70,8 @@ export async function auth(req, env, url, action, body) {
       if (/UNIQUE/.test(e.message)) throw new Fail(409, 'This username is already taken', { fields: { username: 'Already taken' } });
       throw e;
     }
-    if (!created.meta.changes) throw bad();
+    if (!created.meta.changes) throw await bad();
+    await env.DB.prepare('DELETE FROM register_attempts WHERE ip = ?').bind(ip).run();
     return signIn(env, url, user);
   }
 
@@ -80,6 +85,20 @@ export async function auth(req, env, url, action, body) {
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, await sha256(cookie(req, 'sid'))),
   ]);
   return json({ success: true });
+}
+
+const registerBlocked = (until) => new Fail(403, `registration not allowed: registration blocked until ${new Date(until).toISOString().replace(/\.\d+Z$/, 'Z')}`);
+
+/** Count a wrong invite code. Returns the block error once the address has used up its tries. */
+async function countBadCode(env, ip) {
+  const t = Date.now();
+  const row = await env.DB.prepare(`INSERT INTO register_attempts (ip, fails, since) VALUES (?1, 1, ?2)
+    ON CONFLICT (ip) DO UPDATE SET
+      fails = CASE WHEN since <= ?3 THEN 1 ELSE fails + 1 END,
+      blocked_until = CASE WHEN since > ?3 AND fails + 1 >= ?4 THEN ?5 ELSE 0 END,
+      since = CASE WHEN since <= ?3 THEN ?2 ELSE since END
+    RETURNING blocked_until`).bind(ip, t, t - HOUR, MAX_BAD_CODES, t + HOUR).first();
+  return row.blocked_until ? registerBlocked(row.blocked_until) : null;
 }
 
 function checkLength(password, field) {

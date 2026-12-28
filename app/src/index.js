@@ -94,6 +94,7 @@ export default {
   },
   async scheduled(event, env) {
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()).run();
+    await env.DB.prepare('DELETE FROM register_attempts WHERE since < ?1 AND blocked_until < ?1').bind(Date.now() - 36e5).run();
     await runSchedule(env);
     const at = new Date(event.scheduledTime);
     if (at.getUTCHours() === 3 && at.getUTCMinutes() < 15) { // once a day

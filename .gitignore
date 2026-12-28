@@ -7,3 +7,5 @@ node_modules/
 preview/data.json
 preview/api-real-responses*.json
 preview/collect-real-api.js
+preview.zip
+app.zip

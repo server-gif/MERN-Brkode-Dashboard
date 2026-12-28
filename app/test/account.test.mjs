@@ -1,5 +1,6 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { REVIEWER, start } from './helper.mjs';
 import { domainActivity } from '../src/analytics.js';
 let t, a, b;
@@ -24,6 +25,25 @@ test('sign-in, invites, password change', async () => {
   assert.equal((await post('auth/logout', {}, { Cookie })).status, 200);
   assert.equal((await t.fetch('/api/v1/auth/me', { headers: { Cookie } })).status, 403);
   a = await t.signUp('anna2');
+});
+test('five wrong invite codes block registration for an hour', async () => {
+  const from = (ip, code, username) => post('auth/register', { username, password: 'password1', registration_code: code }, { 'CF-Connecting-IP': ip });
+  const add = (code) => t.env.DB.prepare("INSERT INTO invite_codes (code_hash, created_at) VALUES (?, 'x')").bind(createHash('sha256').update(code).digest('hex')).run();
+  await add('good-1'); await add('good-2'); await add('good-3');
+  for (let i = 0; i < 4; i++) assert.equal((await from('9.9.9.9', 'wrong', 'dora')).status, 400);
+  const fifth = await from('9.9.9.9', 'wrong', 'dora'), { error, ...rest } = await fifth.json();
+  assert.equal(fifth.status, 403);
+  assert.deepEqual(rest, {});
+  const until = /^registration not allowed: registration blocked until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$/.exec(error)?.[1];
+  assert.ok(Math.abs(Date.parse(until) - Date.now() - 36e5) < 1e4, error);
+  const valid = await from('9.9.9.9', 'good-1', 'dora'); // a valid code does not lift the block, or extend it
+  assert.deepEqual([valid.status, (await valid.json()).error], [403, error]);
+  assert.equal((await from('8.8.4.4', 'good-1', 'dora')).status, 200); // other addresses are not affected
+  assert.equal((await post('auth/login', { username: 'dora', password: 'password1' }, { 'CF-Connecting-IP': '9.9.9.9' })).status, 200);
+  await t.env.DB.prepare("UPDATE register_attempts SET since = since - 3601000, blocked_until = blocked_until - 3601000 WHERE ip = '9.9.9.9'").run();
+  assert.equal((await from('9.9.9.9', 'wrong', 'emil')).status, 400); // an hour later the count starts again
+  assert.equal((await from('9.9.9.9', 'good-2', 'emil')).status, 200);
+  assert.equal(await t.env.DB.prepare("SELECT 1 FROM register_attempts WHERE ip = '9.9.9.9'").first(), null); // success clears it
 });
 test('one account cannot reach another account\'s data', async () => {
   const made = { urls: { original_url: 'https://a.test' }, destinations: { name: 'd', source_type: 'manual', urls: ['https://a.test/1'] }, templates: { name: 't', html_content: 'x' }, assets: { name: 'a' }, 'ad-configs': { name: 'c', ad_type: 'cse', cx_code: 'x', ca_pub_id: 'ca-pub-123456' }, domains: { host: 'go.a.test' } };
