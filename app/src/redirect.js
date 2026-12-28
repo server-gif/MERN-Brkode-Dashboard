@@ -1,21 +1,21 @@
 import qrcode from 'qrcode-generator';
 import { cookie, escapeHtml, uuid } from './lib.js';
 import { gate, visitor } from './detect.js';
-import { landing, overlayDecision } from './landing.js';
+import { landing, overlayDecision, handshakeCookieValid } from './landing.js';
 
 export const cacheKey = (code) => `link:${code}`;
 
 /** KV first, then D1. Every edit deletes the key; the TTL is only a safety net. */
 async function findLink(env, ctx, code) {
   const cached = await env.LINKS.get(cacheKey(code), 'json');
-  if (cached) return cached;
-  const row = await env.DB.prepare(`SELECT l.id, l.user_id, l.original_url, l.expires_at, l.is_active, l.rules, l.fallback_config,
+  if (cached) { cached.short_code = code; return cached; }
+  const row = await env.DB.prepare(`SELECT l.id, l.user_id, l.short_code, l.original_url, l.expires_at, l.is_active, l.rules, l.fallback_config,
       r.enabled AS routing, r.destination_pool_id, r.asset_pool_id, r.ad_config_id, r.template_ids,
       r.param_key, r.param_value, r.referrer_whitelist, r.auto_refresh_enabled, r.auto_refresh_min, r.auto_refresh_max,
       r.ad_delay_enabled, r.ad_delay_min, r.ad_delay_max, r.handshake_mode
     FROM links l LEFT JOIN link_routing r ON r.link_id = l.id WHERE l.short_code = ?`).bind(code).first();
   if (!row) return null;
-  const link = { ...row, rules: JSON.parse(row.rules), fallback_config: JSON.parse(row.fallback_config), template_ids: JSON.parse(row.template_ids ?? '[]'), referrer_whitelist: JSON.parse(row.referrer_whitelist ?? '[]') };
+  const link = { ...row, short_code: code, rules: JSON.parse(row.rules), fallback_config: JSON.parse(row.fallback_config), template_ids: JSON.parse(row.template_ids ?? '[]'), referrer_whitelist: JSON.parse(row.referrer_whitelist ?? '[]') };
   ctx.waitUntil(env.LINKS.put(cacheKey(code), JSON.stringify(link), { expirationTtl: 3600 }).catch((e) => console.error('KV put failed', e)));
   return link;
 }
@@ -64,8 +64,18 @@ export async function redirect(req, env, ctx, url, code, isPrimary) {
   if (!link.is_active) return page(410, 'Link disabled', 'The owner has turned this link off.');
   if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return page(410, 'Link expired', 'This link is no longer available.');
 
-  const v = visitor(req), reason = gate(link.rules, v, url);
+  const v = visitor(req);
+  let reason = gate(link.rules, v, url);
   let hsOutcome = null;
+
+  // A visitor who already saw the cloaking page carries a valid handshake
+  // cookie. On refresh the trigger param is gone, so the paid filter would
+  // reject them — instead send them through to the real destination.
+  if (reason === 'paid_filter' && link.routing && await handshakeCookieValid(link, req)) {
+    reason = 'allowed';
+    hsOutcome = 'valid';
+  }
+
   const res = reason === 'allowed' ? await destination(env, link, req, url, isPrimary, (o) => { hsOutcome = o; }) : rejected(reason, link, url, req);
   if (req.method === 'GET') ctx.waitUntil(record(env, url, req, link, v, reason, hsOutcome));
   return req.method === 'HEAD' ? new Response(null, res) : res;
@@ -79,6 +89,21 @@ async function destination(env, link, req, url, isPrimary, onHandshake) {
   if (!wantsPage) return go(target);
   const decision = await overlayDecision(link, req, url);
   onHandshake?.(decision.outcome);
+  if (!decision.show) {
+    const pf = link.rules.paid_filter;
+    if (pf?.enabled) {
+      // Paid filter is on: the trigger param is present (gate passed) but the
+      // visitor is not coming from the whitelisted referrer. Treat as non-paid
+      // traffic and send to the global fallback — matching brotherkode.com.
+      // A returning visitor who already saw the cloaking page (valid handshake
+      // cookie) is sent to the real destination on refresh.
+      if (await handshakeCookieValid(link, req)) return go(target);
+      const fb = link.fallback_config?.global_fallback_url;
+      if (fb) return go(fb);
+      return page(403, 'Not available', 'This link is not available right now.');
+    }
+    // No paid filter: show the clean (ad-free) template for direct/manual visits.
+  }
   return landing(env, link, target, req, url, isPrimary, decision);
 }
 

@@ -49,18 +49,26 @@ function visitorHash(ip, ua) {
 export async function overlayDecision(link, req, url) {
   const key = link.param_key || 'gas';
   const value = link.param_value || 'mrd';
-  // Trigger parameter must be present.
-  if (url.searchParams.get(key) !== value) return { show: false, outcome: 'missing', vh: null };
-  // Referrer whitelist: empty means everyone.
-  const wl = (link.referrer_whitelist || []).map((d) => d.toLowerCase());
-  if (wl.length) {
-    const ref = (req.headers.get('Referer') || '').toLowerCase();
-    const ok = wl.some((d) => ref.includes(d));
-    if (!ok) return { show: false, outcome: 'missing', vh: null };
-  }
-  const vh = visitorHash(req.headers.get('CF-Connecting-IP') || '', req.headers.get('User-Agent') || '');
+  const ip = req.headers.get('CF-Connecting-IP') || '';
+  const ua = req.headers.get('User-Agent') || '';
+  const vh = visitorHash(ip, ua);
   const token = cookie(req, `hs_${link.short_code}`) || cookie(req, 'hs');
   const outcome = await verifyToken(link.id, vh, token);
+  // Trigger parameter must be present.
+  if (url.searchParams.get(key) !== value) return { show: false, outcome, vh: null };
+  // Meta-referred traffic: whitelisted referrer, OR a Meta in-app browser
+  // (Facebook / Messenger / Instagram often strip the Referer header, so the
+  // User-Agent is the reliable signal), OR a valid handshake cookie left by a
+  // previous cloaking-page load (auto-refresh keeps the trigger param in URL).
+  const wl = (link.referrer_whitelist || []).map((d) => d.toLowerCase());
+  let referrerOk = !wl.length;
+  if (wl.length) {
+    const ref = (req.headers.get('Referer') || '').toLowerCase();
+    referrerOk = wl.some((d) => ref.includes(d));
+  }
+  const isMetaApp = /FBAN|FBAV|Instagram/.test(ua);
+  const metaOk = referrerOk || outcome === 'valid' || isMetaApp;
+  if (!metaOk) return { show: false, outcome, vh: null };
   const show = outcome === 'valid' || link.handshake_mode === 'monitor';
   return { show, outcome, vh };
 }
@@ -68,6 +76,15 @@ export async function overlayDecision(link, req, url) {
 /** Convenience for callers that only need the handshake outcome string. */
 export async function handshakeOutcome(link, req, url) {
   return (await overlayDecision(link, req, url)).outcome;
+}
+
+/** True if the request carries a valid handshake cookie for this link.
+ *  Used on refresh: a visitor who already saw the cloaking page is sent
+ *  to the real destination instead of the global fallback. */
+export async function handshakeCookieValid(link, req) {
+  const vh = visitorHash(req.headers.get('CF-Connecting-IP') || '', req.headers.get('User-Agent') || '');
+  const token = cookie(req, `hs_${link.short_code}`) || cookie(req, 'hs');
+  return (await verifyToken(link.id, vh, token)) === 'valid';
 }
 
 /**
@@ -101,11 +118,17 @@ export async function landing(env, link, target, req, url, isPrimary, decision) 
   const [top, bottom] = ad ? adBlocks(ad, decision.show) : ['', ''];
 
   // Auto-refresh: reload after a random delay in the configured range.
+  // The trigger param is kept in the reload URL so the cloaking page (and ads)
+  // re-render on auto-refresh. history.replaceState strips it from the address
+  // bar, so a manual refresh loses the param and sends the visitor to the real
+  // destination (handled in redirect.js via the handshake cookie).
   let refresh = '';
   if (decision.show && link.auto_refresh_enabled) {
     const min = link.auto_refresh_min || 5, max = link.auto_refresh_max || 15;
     const sec = Math.floor(Math.random() * (max - min + 1)) + min;
-    refresh = `<meta http-equiv="refresh" content="${sec}">`;
+    const refreshUrl = new URL(url);
+    refreshUrl.searchParams.set(link.param_key || 'gas', link.param_value || 'mrd');
+    refresh = `<meta http-equiv="refresh" content="${sec}; url=${refreshUrl.pathname}${refreshUrl.search}">`;
   }
 
   const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -120,7 +143,7 @@ export async function landing(env, link, target, req, url, isPrimary, decision) 
   // Strip the trigger param from the address bar so a refresh doesn't expose it.
   const cleanUrl = new URL(url);
   cleanUrl.searchParams.delete(link.param_key || 'gas');
-  const stripScript = `<script>history.replaceState(null,'',${JSON.stringify(cleanUrl.pathname+cleanUrl.search)}</script>`;
+  const stripScript = `<script>history.replaceState(null,'',${JSON.stringify(cleanUrl.pathname + cleanUrl.search)}</script>`;
   return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>${refresh}</head><body style="margin:0">${top}${body}${next}${bottom}${stripScript}</body></html>`, { headers });
 }
 
