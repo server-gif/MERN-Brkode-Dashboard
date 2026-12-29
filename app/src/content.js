@@ -121,7 +121,7 @@ export async function contentJobs(env, user, method, [, id, action], q, body) {
   if (!action && method === 'GET') return jobShape(job);
   if (!action && method === 'DELETE') {
     await env.DB.prepare('DELETE FROM content_jobs WHERE id = ?').bind(id).run();
-    await env.IMAGES.delete(id);
+    if (env.IMAGES) await env.IMAGES.delete(id);
     return { success: true };
   }
   if (method !== 'POST') throw new Fail(404, 'Not found');
@@ -161,6 +161,7 @@ async function release(env, job) {
 }
 
 export async function contentImage(env, id) {
+  if (!env.IMAGES) return null;
   const img = await env.IMAGES.get(id);
   return img ? new Response(img.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } }) : null;
 }
@@ -223,6 +224,7 @@ async function failJob(env, id, e) {
   await setJob(env, id, { status: 'failed', error: String(e.message ?? e).slice(0, 500) });
 }
 async function makeCover(env, id, prompt) {
+  if (!env.IMAGES) return 'none';
   try {
     await env.IMAGES.put(id, await drawCover(env, prompt), { httpMetadata: { contentType: 'image/png' } });
     return 'ready';

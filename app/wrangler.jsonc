@@ -13,9 +13,10 @@
     "AI_MODEL": "claude-opus-5-6"
   },
   // Replace both ids with your own before deploying (see README).
-  "d1_databases": [{ "binding": "DB", "database_name": "shortlink", "database_id": "00000000-0000-0000-0000-000000000000" }],
-  "kv_namespaces": [{ "binding": "LINKS", "id": "00000000000000000000000000000000" }],
-  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "shortlink-images" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "shortlink", "database_id": "79f265a2-1604-430c-9f51-073ae8d76bfc" }],
+  "kv_namespaces": [{ "binding": "LINKS", "id": "f5b92cf523014cce9bdbbe68cf50bc2b" }],
+  // R2 bucket for cover images (disabled — requires R2-enabled API token)
+  // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "shortlink-images" }],
   "queues": {
     "producers": [
       { "binding": "CLICKS", "queue": "shortlink-clicks" },
