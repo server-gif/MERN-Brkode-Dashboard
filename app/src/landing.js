@@ -50,11 +50,8 @@ export async function overlayDecision(link, req, url) {
   const key = link.param_key || 'gas';
   const value = link.param_value || 'mrd';
   const ip = req.headers.get('CF-Connecting-IP') || '';
-  console.log("🚀 ~ overlayDecision ~ ip:", ip)
   const ua = req.headers.get('User-Agent') || '';
-  console.log("🚀 ~ overlayDecision ~ ua:", ua)
   const vh = visitorHash(ip, ua);
-  console.log("🚀 ~ overlayDecision ~ vh:", vh)
   const token = cookie(req, `hs_${link.short_code}`) || cookie(req, 'hs');
   const outcome = await verifyToken(link.id, vh, token);
   // Trigger parameter must be present.
