@@ -29,7 +29,16 @@
   },
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "triggers": { "crons": ["*/15 * * * *"] },
-  "observability": { "enabled": true }
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false
+    }
+  }
+
   // Cover images need Workers AI. Add this line once you are logged in to Cloudflare:
   // , "ai": { "binding": "AI" }
 }
