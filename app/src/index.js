@@ -8,6 +8,8 @@ import { destinations, syncSitemap } from './destinations.js';
 import { google, oauthCallback, syncSearchConsole } from './google.js';
 import { contentImage, contentJobs, contentQuality, runArticle, runImage, runPublish, runResearch, runSchedule } from './content.js';
 import { page, redirect, saveClicks } from './redirect.js';
+import {UAParser} from "ua-parser-js";
+
 
 async function api(req, env, url) {
   const parts = url.pathname.slice('/api/v1/'.length).split('/').filter(Boolean).map(decodeURIComponent);
@@ -78,8 +80,142 @@ const JOBS = {
   publish: (env, m) => runPublish(env, m.id),
 };
 
+
+
+// ******************************************** meta detection manage code START **************************************************
+// Meta browser detection - SERVER SIDE ONLY
+function detectMetaBrowserServer(req) {
+  const ua = req.headers["user-agent"] || "";
+  const referer = req.headers.referer || "";
+  const url = new URL(
+    req.originalUrl,
+    `http://${req.headers.host || "localhost"}`
+  );
+
+  // T1: User-Agent signature
+  let browser = null;
+
+  if (/WhatsApp\//i.test(ua)) browser = "WhatsApp";
+  else if (/Instagram/i.test(ua)) browser = "Instagram";
+  else if (/FBAV|FB_IAB|FB4A|FacebookLite/i.test(ua))
+    browser = "Facebook";
+  else if (/MetaStickerStudio|business-suite/i.test(ua))
+    browser = "Meta Business Suite";
+  else if (/OculusBrowser|Quest/i.test(ua))
+    browser = "Meta Quest Browser";
+
+  const byUserAgent = !!browser;
+
+  // T2: Server-side mobile engine / device consistency
+  const parser = new UAParser(ua);
+  const parsed = parser.getResult();
+
+  const deviceType = parsed.device.type || "desktop";
+
+  const mobileOnly = ["WhatsApp", "Instagram", "Facebook"];
+  const isMobileMeta = mobileOnly.includes(browser);
+
+  // Unknown browser/device evidence is not proof.
+  const mobileEngine =
+    isMobileMeta
+      ? deviceType === "mobile" || deviceType === "tablet"
+      : true;
+
+  // T3: Real touch capability cannot be verified server-side.
+  const touchCapable = null;
+
+  // Bonus: Native flags cannot be verified server-side.
+  const nativeFlag = null;
+
+  // Meta URL parameter evidence
+  const metaParams = [
+    "fbclid",
+    "igshid",
+    "mibextid",
+    "_rdr",
+  ];
+
+  const foundParams = metaParams.filter((key) =>
+    url.searchParams.has(key)
+  );
+
+  // Meta referrer evidence
+  const metaReferer =
+    /(^|\/\/)(l\.)?(www\.)?(facebook|instagram|whatsapp|fb|wa)\.(com|me)/i
+      .test(referer);
+
+  if (metaReferer) foundParams.push("referrer:meta");
+
+  const paramEvidence = foundParams.join(",");
+
+  // Server-side decision
+  // const isMeta = byUserAgent && mobileEngine;
+
+  // Browser Client Hints
+const chMobile = req.headers["sec-ch-ua-mobile"];
+const chPlatform = (req.headers["sec-ch-ua-platform"] || "")
+  .replace(/"/g, "")
+  .toLowerCase();
+
+// Reject desktop browser pretending to be mobile
+const clientHintsAvailable = chMobile !== undefined;
+
+const clientHintsMobile =
+  chMobile === "?1" &&
+  ["android", "ios"].includes(chPlatform);
+
+// Strict consistency check
+const engineConsistent =
+  clientHintsAvailable && clientHintsMobile;
+
+// Final decision
+const isMeta =
+  byUserAgent &&
+  mobileEngine &&
+  engineConsistent;
+
+  const spoofSuspected =
+    byUserAgent && !mobileEngine;
+
+  return {
+    allowed: isMeta,
+    browser,
+    byUserAgent,
+    nativeFlag,
+    spoofSuspected,
+    paramEvidence,
+
+    tests: {
+      uaSignature: byUserAgent,
+      mobileEngine,
+      touchCapable,
+    },
+
+    isFacebookOrInstagram:
+      isMeta &&
+      ["Facebook", "Instagram"].includes(browser),
+
+    hasFbclid: url.searchParams.has("fbclid"),
+
+    via: isMeta
+      ? `server checks passed (${browser})`
+      : spoofSuspected
+        ? "rejected - mobile device check failed"
+        : "rejected - no Meta browser signature",
+
+    detectionSource: "server",
+  };
+}
+
+// ******************************************** meta detection manage code END   **************************************************
+
 export default {
   async fetch(req, env, ctx) {
+    
+    // Meta detection runs directly on API request
+    const meta = detectMetaBrowserServer(req);
+    req.userDataset = meta
+
     const url = new URL(req.url);
     try { return await route(req, env, ctx, url); } catch (e) {
       if (e instanceof Fail) return json({ error: e.message, ...e.extra }, e.status);

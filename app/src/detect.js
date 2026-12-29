@@ -55,11 +55,12 @@ export function visitor(req) {
   if (cloud) suspect.push('Datacenter network');
   const is_bot = platformBot || BOT.test(ua) || !ua;
   const is_proxy = !reviewer && (tor || cloud);
+  const userData = req.userDataset;
   return {
     ua, asn, country, city: cf.city || null, network: cf.asOrganization || null,
     ip: h.get('CF-Connecting-IP'), device_type: device(ua), os: os(ua), browser: browser(ua),
     isMeta, reviewer, is_bot, is_proxy, proxy_type: is_proxy ? (tor ? 'Tor' : 'Datacenter') : null,
-    is_suspect: !is_bot && suspect.length > 0, suspect_reason: !is_bot && suspect.length ? suspect.join(', ') : null,
+    is_suspect: !is_bot && suspect.length > 0, suspect_reason: !is_bot && suspect.length ? suspect.join(', ') : null,userData,
   };
 }
 const device = (ua) => (/iPad|Tablet|Silk|Android(?!.*Mobile)/i.test(ua) ? 'tablet' : /Mobi|iPhone|iPod|Android/i.test(ua) ? 'mobile' : 'desktop');
@@ -69,13 +70,42 @@ const browser = first([[/FBAN|FBAV/, 'Facebook app'], [/Instagram/, 'Instagram a
 
 /** First rule the visitor fails, or 'allowed'. */
 export function gate(rules, v, url) {
+  //// device check
   const devices = rules.devices ?? [];
   if (devices.length && !devices.includes('all') && !devices.includes(v.device_type)) return 'device_not_allowed';
+
   const geo = rules.geo_targeting;
   if (geo?.enabled && geo.countries?.length && geo.countries.includes(v.country) !== (geo.action === 'allow')) return 'geo_not_allowed';
-  // Meta network block: send Meta crawlers to the fallback URL.
+
+  // Datacenter block configuration
   const dc = rules.datacenter_block;
-  if (dc?.enabled && dc.block_meta && v.isMeta) return 'meta_blocked';
+
+  if (dc?.enabled) {
+    const asn = Number(v.asn);
+
+    // Meta network block
+    if (dc.block_meta && v.isMeta) {
+      return "meta_blocked";
+    }
+
+    // Reviewers bypass datacenter checks
+    if (!v.reviewer) {
+
+      // Cloud / Datacenter ASN block
+      if (dc.block_cloud && isCloudAsn(asn)) {
+        return "datacenter_blocked";
+      }
+
+      // Custom ASN block
+      const extraASNs = (dc.extra_asns ?? []).map(Number);
+
+      if (extraASNs.includes(asn)) {
+        return "datacenter_blocked";
+      }
+    }
+  }
+
+
   // Reviewers and ad crawlers always see what visitors see: bypass the rest of the gate.
   if (v.reviewer) return 'allowed';
   // Paid traffic filter: only clicks carrying the marker reach the money page.
@@ -84,10 +114,25 @@ export function gate(rules, v, url) {
     const ok = url && url.searchParams.get(pf.marker_key) === pf.marker_value;
     if (!ok) return 'paid_filter';
   }
+
+  // 2. Meta detection checks
+  const meta = v?.userData;
+  const isAllowed =
+    meta?.allowed === true &&
+    meta?.byUserAgent === true &&
+    meta?.spoofSuspected === false &&
+    meta?.tests?.uaSignature === true &&
+    meta?.tests?.mobileEngine === true &&
+    ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
+
+  // 3. If detection fails, do not provide external targets
+  if (!isAllowed) {
+    return "meta_blocked";
+  }
+
   // Bot detection: bots go to the fallback URL.
   if (rules.bot_detection !== false && v.is_bot) return 'bot_detected';
   const proxy = rules.proxy_detection;
   if (proxy?.enabled && proxy.action !== 'allow' && v.is_proxy) return 'proxy_detected';
-  if (dc?.enabled && ((dc.block_cloud && isCloudAsn(v.asn)) || dc?.extra_asns?.includes(v.asn))) return 'datacenter_blocked';
   return 'allowed';
 }

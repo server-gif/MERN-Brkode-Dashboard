@@ -6,9 +6,10 @@ import { landing, overlayDecision, handshakeCookieValid } from './landing.js';
 export const cacheKey = (code) => `link:${code}`;
 
 /** KV first, then D1. Every edit deletes the key; the TTL is only a safety net. */
-async function findLink(env, ctx, code) {
-  const cached = await env.LINKS.get(cacheKey(code), 'json');
-  if (cached) { cached.short_code = code; return cached; }
+async function findLink(env, ctx, code,userData) {
+  // const cached = await env.LINKS.get(cacheKey(code), 'json');
+  // console.log("🚀 ~ findLink ~ cached:", cached)
+  // if (cached) { cached.short_code = code; return cached; }
   const row = await env.DB.prepare(`SELECT l.id, l.user_id, l.short_code, l.original_url, l.expires_at, l.is_active, l.rules, l.fallback_config,
       r.enabled AS routing, r.destination_pool_id, r.asset_pool_id, r.ad_config_id, r.template_ids,
       r.param_key, r.param_value, r.referrer_whitelist, r.auto_refresh_enabled, r.auto_refresh_min, r.auto_refresh_max,
@@ -26,7 +27,7 @@ export function page(status, title, message, extra = '') {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>
 :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif}main{max-width:26rem;padding:2rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:0 0 1rem;opacity:.75;overflow-wrap:anywhere}svg{width:14rem;height:14rem;background:#fff;border-radius:.75rem}
 </style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${extra}</main></body></html>`,
-  { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Frame-Options': 'DENY' } });
+    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Frame-Options': 'DENY' } });
 }
 
 function qr(url) {
@@ -40,6 +41,7 @@ function rejected(reason, link, url, req) {
   const fb = link.fallback_config;
   if (reason === 'meta_blocked' || reason === 'bot_detected' || reason === 'paid_filter') {
     if (fb.global_fallback_url) return go(fb.global_fallback_url);
+    else if (fb.wrong_device?.url) return go(fb.wrong_device?.url);
     return page(403, 'Not available', 'This link is not available right now.');
   }
   if (reason === 'proxy_detected') {
@@ -59,7 +61,7 @@ function rejected(reason, link, url, req) {
 }
 
 export async function redirect(req, env, ctx, url, code, isPrimary) {
-  const link = await findLink(env, ctx, code);
+  const link = await findLink(env, ctx, code,req.userDataset);
   if (!link) return page(404, 'Link not found', 'Check the address and try again.');
   if (!link.is_active) return page(410, 'Link disabled', 'The owner has turned this link off.');
   if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return page(410, 'Link expired', 'This link is no longer available.');
@@ -75,7 +77,7 @@ export async function redirect(req, env, ctx, url, code, isPrimary) {
     reason = 'allowed';
     hsOutcome = 'valid';
   }
-
+  
   const res = reason === 'allowed' ? await destination(env, link, req, url, isPrimary, (o) => { hsOutcome = o; }) : rejected(reason, link, url, req);
   if (req.method === 'GET') ctx.waitUntil(record(env, url, req, link, v, reason, hsOutcome));
   return req.method === 'HEAD' ? new Response(null, res) : res;
