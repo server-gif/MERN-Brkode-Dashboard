@@ -1,0 +1,175 @@
+/* Glass look for the dashboard sidebar. Appearance only: remove the <link> in
+   index.html to go back to the original. Three layers: soft colour at the back,
+   a floating sheet of clear glass over it, and the menu on top. Glass only looks like
+   glass when colour shows through it, so the blur is small on purpose. */
+#sidebar {
+  --glass-gap: 10px;
+  --glass-radius: 20px;
+  --glass-sheet: linear-gradient(135deg, rgb(255 255 255 / .66) 0%, rgb(255 255 255 / .44) 40%, rgb(255 255 255 / .5) 100%);
+  --glass-divider: rgb(38 52 140 / .12);
+  --glass-drop: rgb(28 38 110 / .25);
+  --glass-hover: rgb(255 255 255 / .55);
+  --glass-active: linear-gradient(135deg, rgb(139 92 246 / .26), rgb(139 92 246 / .16));
+  --glass-text: #0a0f24;
+  --glass-muted: #2f3850;
+  --glass-active-text: #35168a;
+  padding: var(--glass-gap);
+  background: none;
+  border-right: 0;
+}
+.dark #sidebar {
+  --glass-sheet: linear-gradient(135deg, rgb(255 255 255 / .1) 0%, rgb(255 255 255 / .04) 40%, rgb(255 255 255 / .05) 100%);
+  --glass-divider: rgb(255 255 255 / .12);
+  --glass-drop: rgb(0 0 0 / .5);
+  --glass-hover: rgb(255 255 255 / .12);
+  --glass-active: linear-gradient(135deg, rgb(139 92 246 / .42), rgb(139 92 246 / .28));
+  --glass-text: #ffffff;
+  --glass-muted: #d5dcec;
+  --glass-active-text: #fff;
+}
+
+#sidebar::before,
+#sidebar::after { content: ""; position: absolute; pointer-events: none; }
+/* Colour and glass share one rounded shape, so the sidebar reads as a single card. */
+#sidebar::before, #sidebar::after { inset: var(--glass-gap); border-radius: var(--glass-radius); }
+#sidebar::before {
+  z-index: -2;
+  background: var(--dg-scene);
+  box-shadow: 0 1px 2px rgb(20 28 80 / .08), 0 12px 32px -10px var(--glass-drop);
+}
+#sidebar::after {
+  z-index: -1;
+  background: var(--dg-sheen), var(--glass-sheet);
+  -webkit-backdrop-filter: blur(5px) saturate(130%);
+  backdrop-filter: blur(5px) saturate(112%);
+}
+
+/* Dividers fade out before they reach the card's edge. */
+#sidebar .border-sidebar-line {
+  border-color: transparent;
+  background: linear-gradient(90deg, transparent, var(--glass-divider) 18%, var(--glass-divider) 82%, transparent) no-repeat border-box;
+  background-size: 100% 1px;
+}
+#sidebar .border-b.border-sidebar-line { background-position: bottom; }
+#sidebar .border-t.border-sidebar-line { background-position: top; }
+#sidebar .text-ink-hover, #sidebar > div:last-child button { color: var(--glass-text); }
+#sidebar .text-ink-muted { color: var(--glass-muted); }
+
+#sidebar nav a {
+  color: var(--glass-text);
+  border: 1px solid transparent;
+  padding-block: calc(.5rem - 1px);
+  border-radius: 14px;
+}
+#sidebar nav a:hover { background: var(--glass-hover); }
+#sidebar nav a[aria-current="page"] {
+  color: var(--glass-active-text);
+  font-weight: 600;
+  background: var(--dg-bead), var(--glass-active);
+  background-origin: border-box;
+  box-shadow: var(--dg-lift);
+}
+
+/* One pill marks the open page and slides to the next one. While it moves (data-drop) it is a
+   clear glass drop. sidebar-glass.js sets data-seg, --seg-y and --seg-h; without it, or on a
+   page that is not in the menu, the plain look above is used. */
+#sidebar nav { position: relative; isolation: isolate; }
+#sidebar nav a { position: relative; z-index: 1; }
+#sidebar nav[data-seg] a[aria-current="page"] { background: transparent; box-shadow: none; }
+#sidebar nav[data-seg]::before, #sidebar nav[data-seg]::after {
+  content: ""; position: absolute; z-index: 0; pointer-events: none;
+  top: var(--seg-y); height: var(--seg-h); left: var(--seg-x); width: var(--seg-w); border-radius: 14px;
+  --seg-grow: 0px; --seg-wide: 0px;
+  margin: calc(-1 * var(--seg-grow)) calc(-1 * var(--seg-wide)); padding: var(--seg-grow) var(--seg-wide); box-sizing: content-box;
+  transition: top .55s cubic-bezier(.35, 1.2, .5, 1), margin .15s ease-out, padding .15s ease-out, border-radius .2s, opacity .22s;
+}
+#sidebar nav[data-seg]::before { background: var(--dg-bead), var(--glass-active); box-shadow: var(--dg-lift); }
+#sidebar nav[data-seg]::after {
+  opacity: 0;
+  background: radial-gradient(70% 40% at 50% 20%, rgb(255 255 255 / .5), transparent), linear-gradient(180deg, rgb(255 255 255 / .22), rgb(167 139 250 / .24));
+  box-shadow: inset 0 1.5px 2px -.25px rgb(109 40 217 / .5), inset 0 -1.5px 2.5px -.25px rgb(167 139 250 / .9), inset 0 0 3px rgb(124 58 237 / .55), 0 6px 14px -4px rgb(20 28 80 / .4), 0 0 14px -2px rgb(124 58 237 / .4);
+}
+.dark #sidebar nav[data-seg]::after { background: radial-gradient(70% 40% at 50% 20%, rgb(255 255 255 / .26), transparent), linear-gradient(180deg, rgb(255 255 255 / .1), rgb(139 92 246 / .3)); }
+#sidebar nav[data-drop]::before, #sidebar nav[data-drop]::after { --seg-grow: 4px; --seg-wide: 5px; border-radius: 22px; }
+#sidebar nav[data-drop]::before { opacity: 0; }
+#sidebar nav[data-drop]::after { opacity: 1; }
+#sidebar nav[data-still]::before, #sidebar nav[data-still]::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { #sidebar nav[data-seg]::before, #sidebar nav[data-seg]::after { transition: none; } }
+#sidebar .p-button { border-radius: 14px; }
+
+/* Create link: the same violet glass as the main buttons on the page. */
+#sidebar > div:nth-child(2) .p-button {
+  min-height: 42px;
+  color: var(--dg-ink);
+  font-weight: 600;
+  letter-spacing: .01em;
+  border: 1px solid var(--dg-edge);
+  background: var(--dg-gloss), var(--dg-tint);
+  background-origin: border-box;
+  -webkit-backdrop-filter: blur(3px) saturate(130%);
+  backdrop-filter: blur(3px) saturate(130%);
+  box-shadow: var(--dg-glow);
+}
+#sidebar > div:nth-child(2) .p-button:hover {
+  filter: brightness(1.08) saturate(1.1);
+  box-shadow: var(--dg-lift), 0 12px 26px -12px rgb(124 58 237 / .8);
+}
+
+/* On a computer only plain colour lies behind the sidebar, so there is nothing to blur. Without
+   the filter Chrome cannot leave a half-drawn strip on the card while the page loads. */
+@media (min-width: 1024px) {
+  #sidebar::after, #sidebar > div:nth-child(2) .p-button { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Pull towards the mouse (values come from sidebar-glass.js): quick while it moves,
+   then a spring with a small overshoot on the way back. */
+#sidebar nav a, #sidebar .p-button {
+  --pull-time: .35s cubic-bezier(.3, .7, .4, 1.8);
+  translate: var(--pull-x, 0px) var(--pull-y, 0px);
+  scale: var(--pull-sx, 1) var(--pull-sy, 1);
+  transition: translate var(--pull-time), scale var(--pull-time), transform .15s,
+    background-color .15s, border-color .15s, box-shadow .15s;
+}
+#sidebar nav a.glass-pull, #sidebar .p-button.glass-pull { --pull-time: 80ms ease-out; }
+
+/* Collapsed to icons: the same floating card as the open sidebar, wide enough for large,
+   evenly spaced buttons. The page beside it starts where the card's gap ends. */
+#sidebar.w-16 { width: 92px; }
+@media (min-width: 1024px) { #sidebar.w-16 + .lg\:pl-16 { padding-left: 92px; } }
+#sidebar.w-16 > * { padding-inline: 12px; }
+#sidebar.w-16 > div:first-child > div { width: 40px; height: 40px; border-radius: 13px; }
+#sidebar.w-16 > div:first-child svg { width: 22px; height: 22px; }
+#sidebar.w-16 nav { padding-top: 10px; }
+#sidebar.w-16 nav a { height: 44px; }
+#sidebar.w-16 nav a svg { width: 22px; height: 22px; }
+#sidebar.w-16 nav .sr-only ~ .sr-only + a { margin-top: 18px; } /* where a new group starts */
+/* Short windows: closer rows so all items fit. If they still do not, the list scrolls without
+   a bar, which would push the icons off centre. */
+#sidebar.w-16 nav { scrollbar-width: none; }
+@media (max-height: 680px) {
+  #sidebar.w-16 nav a { height: 38px; }
+  #sidebar.w-16 nav .sr-only ~ .sr-only + a { margin-top: 10px; }
+}
+#sidebar.w-16 .p-button { width: 48px; height: 48px; }
+#sidebar.w-16 .p-button svg { width: 20px; height: 20px; }
+
+/* Hints of the collapsed sidebar's two buttons open to the right, like those of the menu items.
+   They are made for "above the button", so they are moved down to the button's middle. */
+body:has(#sidebar.w-16 .p-button:hover) > .p-tooltip-top {
+  left: 70px !important;
+  translate: 0 calc(50% + 24px);
+  padding: 0 .25rem;
+}
+body:has(#sidebar.w-16 .p-button:hover) > .p-tooltip-top .p-tooltip-arrow {
+  inset: 50% auto auto 0 !important;
+  margin: -.25rem 0 0;
+  border-width: .25rem .25rem .25rem 0;
+  border-color: transparent var(--p-tooltip-background) transparent transparent;
+}
+
+/* People who turn transparency off get a plain, solid sidebar. */
+@media (prefers-reduced-transparency: reduce) {
+  #sidebar { background: #eaf0ff; }
+  .dark #sidebar { background: #101a3a; }
+  #sidebar::before, #sidebar::after { display: none; }
+}

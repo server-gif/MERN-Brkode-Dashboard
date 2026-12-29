@@ -1,12 +1,11 @@
 # Step 1: Audit
 
 Tarikh: 2026-12-26. Source: `preview/` ma no compiled dashboard, homepage, ane login vagar na live API jawab.
-Aa mul audit chhe. Kai kadhyu nathi; chhelle section 9 ma shu banyu tenu status umeryu chhe.
+Aa audit chhe, parity table nathi: haju kai Cloudflare par banavyu ke test karyu nathi.
 
 **Plan no arth**
 - `Banavish`: tamara approval pachhi banavi shakay
 - `Badlish`: feature rahe chhe, pan ek bhag alag rite chalse
-- `Nahi banavu`: karan section 2 ma
 - `Mahiti joiye`: tamara jawab vagar banavi na shakay
 
 ## 1. Inputs
@@ -21,7 +20,7 @@ Aa mul audit chhe. Kai kadhyu nathi; chhelle section 9 ma shu banyu tenu status 
 | Git repository | Nathi. Navi banavvi padshe |
 | Cloudflare account ane domain | Mahiti nathi |
 
-## 2. Atyar Purtu lari aap ana jevu  
+## 2.  https://brotherDev.com/ 
 
 Dashboard na potana help text pramane aa features sathe mali ne aa kaam kare chhe: Meta ads mathi visitor lavvo,
 Meta ane Google na checking ne alag page batavvu, ane article upar ads nu overlay mukvu.
@@ -33,7 +32,7 @@ Meta ane Google na checking ne alag page batavvu, ane article upar ads nu overla
 | Paid traffic filter | Fakt paid click ne asli page, bija ne fallback | Je ad mathi na aave tene asli page nathi dekhatu |
 | Arbitrage overlay (`param_key` / `param_value`) | WordPress plugin article upar ads valu overlay batave, pachhi parameter address bar mathi kadhi nakhe | Google AdSense ane visitor banne thi chhupavelu page |
 | Handshake token | Article seedhu kholnar ne overlay nathi dekhatu | Overlay ne tapas thi chhupave |
-| Overlay mate referrer whitelist | Fakt Facebook, Instagram, TikTok, X thi aavnar ne overlay | Upar jevu j |
+| Overlay mate referrer whitelist | Fakt Facebook, Instagram, TikTok, X thi aavnar ne overlay | Upar jevu j |    
 | Auto refresh | "so a visitor sees several ad impressions" | Khoti ad impressions |
 | Ad opacity ane overlay position | Ad container ni opacity 0 thi 100% | Na dekhati ad par click karavi shake |
 
@@ -131,22 +130,3 @@ Aa UI parthi banavelo prastav chhe. Tamaru juno schema malya pachhi j final thas
 | `request.cf` | Country ane ASN, MaxMind ni jagya e |
 | Secrets | Google OAuth, AI keys |
 
-## 9. Banavva nu status (2026-12-26)
-
-Code `app/` ma chhe. `preview/` badlyu nathi. Local par test karyu chhe, Cloudflare par haju deploy karyu nathi.
-
-| Bhag | Status |
-|---|---|
-| Login, register, invite code, password | Banyu. Invite code `npm run invite` thi bane chhe |
-| Dashboard, links, analytics, domains, settings, 404 | Banyu |
-| Device, country, proxy, datacenter rules, QR, block page, fallback | Banyu. Residential proxy olkhatu nathi |
-| Smart routing ane khullu landing page (template, asset, ad config) | Banyu. Asli AdSense account sathe test nathi karyu |
-| Destinations, sitemap sync | Banyu |
-| Topics, articles, review, schedule (Claude API) | Banyu. Asli key sathe test nathi karyu |
-| Cover image (Workers AI) | Banyu. Cloudflare login pachhi `ai` binding umervu padshe, asli model sathe test nathi karyu |
-| Google login, Blogger, Search Console | Banyu. Asli Google account sathe test nathi karyu |
-| Section 2 na features | Nathi banavya. Dashboard ma switch dekhay chhe, pan chalu kari save karo to API karan sathe na pade chhe |
-| Ad click delay | Mul audit ma chhuti gayu hatu. Nathi banavyu, API na pade chhe |
-| WordPress plugin sathe jodan | Baki: plugin no code joiye. Tya sudhi article "Ready" par atke chhe |
-| About, Privacy, Terms | Baki: lakhan joiye |
-| Juna data nu migration | Baki: database backup joiye |

@@ -94,7 +94,7 @@ async function destination(env, link, req, url, isPrimary, onHandshake) {
     if (pf?.enabled) {
       // Paid filter is on: the trigger param is present (gate passed) but the
       // visitor is not coming from the whitelisted referrer. Treat as non-paid
-      // traffic and send to the global fallback — matching brotherkode.com.
+      // traffic and send to the global fallback — matching brotherDev.com.
       // A returning visitor who already saw the cloaking page (valid handshake
       // cookie) is sent to the real destination on refresh.
       if (await handshakeCookieValid(link, req)) return go(target);
