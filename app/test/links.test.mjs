@@ -78,7 +78,11 @@ test('section 2 protection settings are accepted and enforced', async () => {
   });
   assert.deepEqual(await visit(l.short_code, { ua: REVIEWER, cf: META }), [302, 'https://site.test/clean']);
   assert.deepEqual(await visit(l.short_code), [302, 'https://site.test/clean']); // no gclid marker
-  assert.deepEqual(await visit(`${l.short_code}?gclid=123`), REAL);
+  // Non-Meta browser with the marker still goes to the fallback (cloaking requires Meta).
+  assert.deepEqual(await visit(`${l.short_code}?gclid=123`), [302, 'https://site.test/clean']);
+  // A real Meta in-app browser with the marker reaches the destination.
+  const FB_APP = 'Mozilla/5.0 (Linux; Android 12; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 FBAN/FB4A FBAV/400.0.0.0';
+  assert.deepEqual(await visit(`${l.short_code}?gclid=123`, { ua: FB_APP }), REAL);
 });
 test('pool redirect, landing page and overlay options', async () => {
   const d = (await api('POST', 'destinations', { name: 'site', source_type: 'manual', urls: ['https://site.test/a', 'https://site.test/b'] })).body;

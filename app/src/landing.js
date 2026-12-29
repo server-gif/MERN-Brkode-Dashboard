@@ -68,9 +68,12 @@ export async function overlayDecision(link, req, url) {
   }
   const isMetaApp = /FBAN|FBAV|Instagram/.test(ua);
   const metaOk = referrerOk || outcome === 'valid' || isMetaApp;
-  if (!metaOk) return { show: false, outcome, vh: null };
-  const show = outcome === 'valid' || link.handshake_mode === 'monitor';
-  return { show, outcome, vh };
+  if (!metaOk) return { show: false, overlay: false, outcome, vh: null };
+  // Show the cloaking template whenever the trigger param is present and the
+  // visitor passes the Meta check (first visit or returning). Ads are overlaid
+  // for validated returning visitors, or always when the mode is 'monitor'.
+  const overlay = outcome === 'valid' || link.handshake_mode === 'monitor';
+  return { show: true, overlay, outcome, vh };
 }
 
 /** Convenience for callers that only need the handshake outcome string. */
@@ -115,7 +118,7 @@ export async function landing(env, link, target, req, url, isPrimary, decision) 
   const next = template.includes('{{URL}}') ? '' : `<p style="text-align:center;margin:2rem 1rem"><a href="${escapeHtml(target)}" style="display:inline-block;padding:.75rem 1.5rem;border-radius:.5rem;background:#1d4ed8;color:#fff;font:600 16px system-ui,sans-serif;text-decoration:none">Continue to ${escapeHtml(new URL(target).hostname)}</a></p>`;
 
   if (!decision) decision = await overlayDecision(link, req, url);
-  const [top, bottom] = ad ? adBlocks(ad, decision.show) : ['', ''];
+  const [top, bottom] = ad ? adBlocks(ad, decision.overlay ?? decision.show) : ['', ''];
 
   // Auto-refresh: reload after a random delay in the configured range.
   // The trigger param is kept in the reload URL so the cloaking page (and ads)

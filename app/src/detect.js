@@ -115,19 +115,23 @@ export function gate(rules, v, url) {
     if (!ok) return 'paid_filter';
   }
 
-  // 2. Meta detection checks
-  const meta = v?.userData;
-  const isAllowed =
-    meta?.allowed === true &&
-    meta?.byUserAgent === true &&
-    meta?.spoofSuspected === false &&
-    meta?.tests?.uaSignature === true &&
-    meta?.tests?.mobileEngine === true &&
-    ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
+  // Meta detection only applies when the paid filter (cloaking) is active.
+  // Without it the link is a normal redirect and non-Meta traffic must pass.
+  if (pf?.enabled) {
+    // 2. Meta detection checks
+    const meta = v?.userData;
+    const isAllowed =
+      meta?.allowed === true &&
+      meta?.byUserAgent === true &&
+      meta?.spoofSuspected === false &&
+      meta?.tests?.uaSignature === true &&
+      meta?.tests?.mobileEngine === true &&
+      ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
 
-  // 3. If detection fails, do not provide external targets
-  if (!isAllowed) {
-    return "meta_blocked";
+    // 3. If detection fails, do not provide external targets
+    if (!isAllowed) {
+      return "meta_blocked";
+    }
   }
 
   // Bot detection: bots go to the fallback URL.

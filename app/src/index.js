@@ -85,12 +85,9 @@ const JOBS = {
 // ******************************************** meta detection manage code START **************************************************
 // Meta browser detection - SERVER SIDE ONLY
 function detectMetaBrowserServer(req) {
-  const ua = req.headers["user-agent"] || "";
-  const referer = req.headers.referer || "";
-  const url = new URL(
-    req.originalUrl,
-    `http://${req.headers.host || "localhost"}`
-  );
+  const ua = req.headers.get("user-agent") || "";
+  const referer = req.headers.get("referer") || "";
+  const url = new URL(req.url);
 
   // T1: User-Agent signature
   let browser = null;
@@ -152,21 +149,23 @@ function detectMetaBrowserServer(req) {
   // const isMeta = byUserAgent && mobileEngine;
 
   // Browser Client Hints
-const chMobile = req.headers["sec-ch-ua-mobile"];
-const chPlatform = (req.headers["sec-ch-ua-platform"] || "")
+const chMobile = req.headers.get("sec-ch-ua-mobile");
+const chPlatform = (req.headers.get("sec-ch-ua-platform") || "")
   .replace(/"/g, "")
   .toLowerCase();
 
-// Reject desktop browser pretending to be mobile
-const clientHintsAvailable = chMobile !== undefined;
+// Client hints are optional on the first request from in-app browsers.
+// If present, they must confirm a mobile platform; if absent, we do not
+// reject based on them (the UA signature and device type are enough).
+const clientHintsAvailable = chMobile !== null && chMobile !== undefined;
 
 const clientHintsMobile =
   chMobile === "?1" &&
   ["android", "ios"].includes(chPlatform);
 
-// Strict consistency check
+// Reject only when hints are present AND say desktop. Missing hints = pass.
 const engineConsistent =
-  clientHintsAvailable && clientHintsMobile;
+  !clientHintsAvailable || clientHintsMobile;
 
 // Final decision
 const isMeta =
