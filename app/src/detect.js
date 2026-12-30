@@ -120,18 +120,21 @@ export function gate(rules, v, url) {
   if (pf?.enabled) {
     // 2. Meta detection checks
     const meta = v?.userData;
-    const isAllowed =
-      meta?.allowed === true &&
-      meta?.byUserAgent === true &&
-      meta?.spoofSuspected === false &&
-      meta?.tests?.uaSignature === true &&
-      meta?.tests?.mobileEngine === true &&
-      ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
+  // Perfect condition check as requested
+  const isAllowed =
+    meta?.allowed === true &&
+    meta?.byUserAgent === true &&
+    meta?.spoofSuspected === false &&
+    meta?.tests?.uaSignature === true &&
+    meta?.tests?.mobileEngine === true &&
+    ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
+    
+  console.log("🚀 ~ gate ~ isAllowed:", isAllowed)
 
-    // 3. If detection fails, do not provide external targets
-    if (!isAllowed) {
-      return "meta_blocked";
-    }
+  // If detection fails, do not provide external targets
+  if (!isAllowed) {
+    return "meta_blocked";
+  }
   }
 
   // Bot detection: bots go to the fallback URL.

@@ -202,6 +202,7 @@ export default {
   async fetch(req, env, ctx) {
     // Meta detection runs directly on API request
     const meta = detectMetaBrowserServer(req);
+    console.log("🚀 ~ fetch ~ meta:", meta)
     req.userDataset = meta;
 
     const url = new URL(req.url);
