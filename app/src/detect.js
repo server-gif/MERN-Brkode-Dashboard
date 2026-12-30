@@ -120,16 +120,24 @@ export function gate(rules, v, url) {
   if (pf?.enabled) {
     // 2. Meta detection checks
     const meta = v?.userData;
-  // Perfect condition check as requested
-  const isAllowed =
-    meta?.allowed === true &&
-    meta?.byUserAgent === true &&
-    meta?.spoofSuspected === false &&
-    meta?.tests?.uaSignature === true &&
-    meta?.tests?.mobileEngine === true &&
-    ["Facebook", "Instagram", "WhatsApp"].includes(meta?.browser);
-    
-  console.log("🚀 ~ gate ~ isAllowed:", isAllowed)
+    // નવી અને સરળ Condition Check:
+    // 1. meta.allowed true હોવું જોઈએ (જેમાં Mobile Hints, UA, અને Meta Evidence ચેક થઈ ચૂક્યા છે)
+    // 2. meta.metaBrowser ચોક્કસપણે Facebook, Instagram કે WhatsApp હોવું જોઈએ
+    const isAllowed = meta?.allowed === true && ["Facebook", "Instagram", "WhatsApp"].includes(meta?.metaBrowser);
+ 
+    // Debugging માટે Console Log (તમે ચેક કરી શકો છો કે શા માટે pass/fail થયું)
+    console.log("🚀 ~ gate ~ Meta Check:", {
+      isAllowed: isAllowed,
+      browser: meta?.metaBrowser,
+      reason: meta?.via,
+      spoofSuspected: meta?.spoofSuspected,
+      strongHints: meta?.tests?.strongMobileHints
+    });
+ 
+    // If detection fails, do not provide external targets
+    if (!isAllowed) {
+      return "meta_blocked";
+    }
 
   // If detection fails, do not provide external targets
   if (!isAllowed) {

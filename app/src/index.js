@@ -118,91 +118,99 @@ const JOBS = {
   publish: (env, m) => runPublish(env, m.id),
 };
 
-// ******************************************** meta detection manage code START (STRICT MOBILE ONLY) **************************************************
+// ******************************************** META DETECTION - FLAG BASED SYSTEM (FIXED) **************************************************
 function detectMetaBrowserServer(req) {
+  // ===== STEP 1: Basic Data Extraction =====
   const ua = req.headers.get("user-agent") || "";
   const referer = req.headers.get("referer") || "";
   const url = new URL(req.url);
-  const cf = req.cf || {}; // Cloudflare specific data
+  const cf = req.cf || {};
 
-  // 1. Strict Meta User-Agent Check
+  // ===== STEP 2: Individual Flag Generation =====
+  // FLAG 1: Meta User-Agent Check
   const isMetaUA = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp\//i.test(ua);
-
-  // 2. Client Hints Check (Desktop spoofers usually fail here)
+  // FLAG 2: Specific Meta Browser Detection
+  let metaBrowser = "Unknown";
+  if (/WhatsApp\//i.test(ua)) metaBrowser = "WhatsApp";
+  else if (/Instagram/i.test(ua)) metaBrowser = "Instagram";
+  else if (/FBAV|FB_IAB|FB4A|FacebookLite/i.test(ua)) metaBrowser = "Facebook";
+  // FLAG 3: Client Hints - Mobile Check (Desktop Spoofing Blocker)
   const chMobile = req.headers.get("sec-ch-ua-mobile");
   const chPlatform = (req.headers.get("sec-ch-ua-platform") || "")
     .replace(/"/g, "")
     .toLowerCase();
-
-  // Must explicitly be a mobile device according to browser hints
-  const isMobileHint = chMobile === "?1";
-  // Must be Android or iOS platform
-  const isMobilePlatform = chPlatform === "android" || chPlatform === "ios";
-
-  // 3. Cloudflare Network-Level Mobile Check (The Ultimate Desktop Blocker)
-  // Cloudflare checks the actual network connection, which is very hard to spoof from desktop.
-  const isCfMobile = cf.mobile === true;
-
-  // 4. Meta Evidence (Parameters or Referrer)
-  const hasMetaParam =
-    url.searchParams.has("fbclid") ||
-    url.searchParams.has("igshid") ||
-    url.searchParams.has("mibextid") ||
-    url.searchParams.has("_rdr");
+  const hasStrongMobileHints =
+    chMobile === "?1" && ["android", "ios"].includes(chPlatform);
+  // FLAG 4: Weak Mobile UA Check (Fallback for older iOS)
+  const hasWeakMobileUA = /Mobile|Android|iPhone|iPod/i.test(ua);
+  // FLAG 5: Meta URL Parameters Evidence
+  const hasFbclid = url.searchParams.has("fbclid");
+  const hasIgshid = url.searchParams.has("igshid");
+  const hasMibextid = url.searchParams.has("mibextid");
+  const hasRdr = url.searchParams.has("_rdr");
+  const hasMetaParam = hasFbclid || hasIgshid || hasMibextid || hasRdr;
+  // FLAG 6: Meta Referrer Evidence
   const hasMetaReferrer =
     /(^|\/\/)(l\.)?(www\.)?(facebook|instagram|whatsapp|fb|wa)\.(com|me)/i.test(
       referer,
     );
+  // FLAG 7: Cloudflare Network Mobile Check
+  const isCfMobile = cf.mobile === true;
+  // FLAG 8: Local Dev Bypass (For testing on desktop)
+  const isLocalDevBypass = url.searchParams.get("dev_meta") === "true";
 
-  // FINAL DECISION: ALL conditions must be TRUE to prevent Desktop spoofing
-  const isRealMobileMeta =
-    isMetaUA &&
-    isMobileHint &&
-    isMobilePlatform &&
-    isCfMobile &&
-    (hasMetaParam || hasMetaReferrer);
+  // ===== STEP 3: Final Decision Logic =====
+  // Condition A: Is it a genuine mobile device?
+  const isGenuineMobile =
+    hasStrongMobileHints ||
+    (hasWeakMobileUA && (hasMetaParam || hasMetaReferrer));
+  // Condition B: Is it a real Meta mobile user?
+  const isRealMobileMeta = isMetaUA && isGenuineMobile;
+  // Condition C: Final allowed flag
+  const finalAllowed = isRealMobileMeta || isLocalDevBypass;
 
+  // ✅ FIX: Define spoofSuspected as a variable BEFORE the return object
+  const spoofSuspected = isMetaUA && !isGenuineMobile;
+
+  // ===== STEP 4: Return All Flags =====
   return {
-    allowed: isRealMobileMeta,
-    browser: isMetaUA
-      ? ua.includes("Instagram")
-        ? "Instagram"
-        : ua.includes("WhatsApp")
-          ? "WhatsApp"
-          : "Facebook"
-      : "Unknown",
-    byUserAgent: isMetaUA,
-    spoofSuspected:
-      isMetaUA && (!isMobileHint || !isMobilePlatform || !isCfMobile),
-    paramEvidence: hasMetaParam ? "Yes" : "No",
-    tests: {
-      uaSignature: isMetaUA,
-      mobileHint: isMobileHint,
-      mobilePlatform: isMobilePlatform,
-      cloudflareMobile: isCfMobile,
-      metaEvidence: hasMetaParam || hasMetaReferrer,
-    },
-
-    isFacebookOrInstagram:
-      isRealMobileMeta &&
-      ["Facebook", "Instagram"].includes(
-        ua.includes("Instagram") ? "Instagram" : "Facebook",
-      ),
-    hasFbclid: url.searchParams.has("fbclid"),
-
-    via: isRealMobileMeta
-      ? `Verified Real Mobile Meta (${ua.includes("Instagram") ? "Instagram" : "FB/WA"})`
-      : "BLOCKED: Desktop/Spoof/Non-Meta detected",
-    detectionSource: "server-strict",
+    // 🎯 MAIN FLAGS
+    allowed: finalAllowed,
+    isRealMobileMeta: isRealMobileMeta,
+    isGenuineMobile: isGenuineMobile,
+    // 📱 DEVICE FLAGS
+    isMetaUA: isMetaUA,
+    metaBrowser: metaBrowser,
+    hasStrongMobileHints: hasStrongMobileHints,
+    hasWeakMobileUA: hasWeakMobileUA,
+    isCfMobile: isCfMobile,
+    // 🔗 EVIDENCE FLAGS
+    hasMetaParam: hasMetaParam,
+    hasFbclid: hasFbclid,
+    hasIgshid: hasIgshid,
+    hasMibextid: hasMibextid,
+    hasRdr: hasRdr,
+    hasMetaReferrer: hasMetaReferrer,
+    // 🛠️ DEBUG FLAGS
+    isLocalDevBypass: isLocalDevBypass,
+    spoofSuspected: spoofSuspected, // ✅ હવે આ વેરિએબલને refer કરે છે, Error નહીં આવે
+    // 📊 DIAGNOSTIC INFO
+    via: finalAllowed
+      ? isLocalDevBypass
+        ? "LOCAL DEV BYPASS"
+        : `Verified Real Mobile Meta (${metaBrowser})`
+      : spoofSuspected
+        ? "BLOCKED - Desktop spoofing detected"
+        : "BLOCKED - Not a Meta mobile user", // ✅ હવે આ સારી રીતે કામ કરશે
+    detectionSource: "server-flag-based",
   };
 }
-// ******************************************** meta detection manage code END   **************************************************
-
+// ******************************************** META DETECTION END **************************************************
 export default {
   async fetch(req, env, ctx) {
     // Meta detection runs directly on API request
     const meta = detectMetaBrowserServer(req);
-    console.log("🚀 ~ fetch ~ meta:", meta)
+    console.log("🚀 ~ fetch ~ meta:", meta);
     req.userDataset = meta;
 
     const url = new URL(req.url);
