@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator';
-import { cookie, escapeHtml, uuid } from './lib.js';
+import { escapeHtml, uuid } from './lib.js';
 import { gate, visitor } from './detect.js';
-import { landing, overlayDecision, handshakeCookieValid } from './landing.js';
+import { landing, overlayDecision } from './landing.js';
 
 export const cacheKey = (code) => `link:${code}`;
 
@@ -67,42 +67,27 @@ export async function redirect(req, env, ctx, url, code, isPrimary) {
   if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return page(410, 'Link expired', 'This link is no longer available.');
 
   const v = visitor(req);
-  let reason = gate(link.rules, v, url);
-  let hsOutcome = null;
+  const reason = gate(link.rules, v, url);
 
-  // A visitor who already saw the cloaking page carries a valid handshake
-  // cookie. On refresh the trigger param is gone, so the paid filter would
-  // reject them — instead send them through to the real destination.
-  if (reason === 'paid_filter' && link.routing && await handshakeCookieValid(link, req)) {
-    reason = 'allowed';
-    hsOutcome = 'valid';
-  }
-  
-  const res = reason === 'allowed' ? await destination(env, link, req, url, isPrimary, (o) => { hsOutcome = o; }) : rejected(reason, link, url, req);
-  if (req.method === 'GET') ctx.waitUntil(record(env, url, req, link, v, reason, hsOutcome));
+  const res = reason === 'allowed' ? await destination(env, link, req, url, isPrimary) : rejected(reason, link, url, req);
+  if (req.method === 'GET') ctx.waitUntil(record(env, url, req, link, v, reason, null));
   return req.method === 'HEAD' ? new Response(null, res) : res;
 }
 
-async function destination(env, link, req, url, isPrimary, onHandshake) {
+async function destination(env, link, req, url, isPrimary) {
   if (!link.routing) return go(link.original_url);
   const pooled = link.destination_pool_id && await env.DB.prepare('SELECT url FROM destination_urls WHERE destination_id = ? ORDER BY RANDOM() LIMIT 1').bind(link.destination_pool_id).first();
   const target = pooled?.url ?? link.original_url;
   const wantsPage = link.template_ids.length || link.asset_pool_id || link.ad_config_id;
   if (!wantsPage) return go(target);
   const decision = await overlayDecision(link, req, url);
-  onHandshake?.(decision.outcome);
   if (!decision.show) {
     const pf = link.rules.paid_filter;
     if (pf?.enabled) {
       // Paid filter is on: the trigger param is present (gate passed) but the
-      // visitor is not coming from the whitelisted referrer. Treat as non-paid
-      // traffic and send to the global fallback — matching brotherDev.com.
-      // A returning visitor who already saw the cloaking page (valid handshake
-      // cookie) is sent to the real destination on refresh.
-      if (await handshakeCookieValid(link, req)) return go(target);
-      const fb = link.fallback_config?.global_fallback_url;
-      if (fb) return go(fb);
-      return page(403, 'Not available', 'This link is not available right now.');
+      // visitor is not coming from Meta. Send to the real destination —
+      // matching brotherkode.com where non-Meta paid traffic reaches the offer.
+      return go(target);
     }
     // No paid filter: show the clean (ad-free) template for direct/manual visits.
   }
