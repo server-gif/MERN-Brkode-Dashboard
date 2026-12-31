@@ -213,7 +213,8 @@ export async function publicRender(req, env, url, configId) {
   };
   const ip = req.headers.get('CF-Connecting-IP') || '';
 
-  const row = await env.DB.prepare(`
+  // 1. Link data fetch કરો
+  const linkRow = await env.DB.prepare(`
     SELECT l.id, l.user_id, l.rules, l.fallback_config,
            r.enabled AS routing, r.param_key, r.param_value,
            r.handshake_mode, r.ad_config_id, r.asset_pool_id, r.template_ids,
@@ -222,22 +223,25 @@ export async function publicRender(req, env, url, configId) {
            a.data AS ad_data, s.data AS asset_data,
            (SELECT t.data FROM templates t WHERE t.user_id = l.user_id AND t.id IN (
              SELECT value FROM json_each(r.template_ids)
-           ) LIMIT 1) AS template_data
+           ) ORDER BY COALESCE(t.is_default, 0) DESC, RANDOM() LIMIT 1) AS template_data
     FROM links l LEFT JOIN link_routing r ON r.link_id = l.id
     LEFT JOIN ad_configs a ON a.id = r.ad_config_id
     LEFT JOIN assets s ON s.id = r.asset_pool_id
     WHERE l.id = ? AND l.is_active = 1`).bind(configId).first();
 
-  if (!row) return Response.json({ error: 'not found' }, { status: 404, headers });
+  if (!linkRow) {
+    console.log('[API] Link not found:', configId);
+    return Response.json({ error: 'not found' }, { status: 404, headers });
+  }
 
   const link = {
-    ...row,
-    rules: JSON.parse(row.rules),
-    fallback_config: JSON.parse(row.fallback_config || '{}'),
-    template_ids: JSON.parse(row.template_ids || '[]'),
+    ...linkRow,
+    rules: JSON.parse(linkRow.rules),
+    fallback_config: JSON.parse(linkRow.fallback_config || '{}'),
+    template_ids: JSON.parse(linkRow.template_ids || '[]'),
   };
 
-  // Verify handshake token
+  // 2. Handshake verify
   const bkt = url.searchParams.get('t') || '';
   if (link.handshake_mode && !(await verifyHandshake(env, bkt, configId, ip))) {
     return Response.json(
@@ -246,7 +250,7 @@ export async function publicRender(req, env, url, configId) {
     );
   }
 
-  // Verify Meta UA
+  // 3. Meta UA verify
   const ua = req.headers.get('User-Agent') || '';
   const isMetaUA = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp\//i.test(ua);
   if (!isMetaUA) {
@@ -256,36 +260,54 @@ export async function publicRender(req, env, url, configId) {
     );
   }
 
-  const ad = row.ad_data ? JSON.parse(row.ad_data) : null;
-  const pack = row.asset_data ? JSON.parse(row.asset_data) : {};
-  const tpl = row.template_data ? JSON.parse(row.template_data) : null;
+  // 4. Ad Config parse કરો
+  let adConfig = null;
+  if (linkRow.ad_data) {
+    try {
+      adConfig = JSON.parse(linkRow.ad_data);
+      console.log('[API] Ad Config loaded:', {
+        ca_pub_id: adConfig.ca_pub_id,
+        has_slot_1: !!adConfig.ad_slot_1,
+        has_slot_2: !!adConfig.ad_slot_2,
+        opacity: adConfig.opacity,
+        ad_type: adConfig.ad_type || 'default'
+      });
+    } catch (e) {
+      console.error('[API] Failed to parse ad_data:', e);
+    }
+  } else {
+    console.log('[API] No ad_data found for this link');
+  }
 
-  // ✅ Auto-refresh: Admin માંથી ON/OFF ચેક કરો
-  // DB માં auto_refresh_enabled 1 અથવા true હોય તો જ data મોકલો, નહીંતર null
+  // 5. Assets parse
+  const pack = linkRow.asset_data ? JSON.parse(linkRow.asset_data) : {};
+  const tpl = linkRow.template_data ? JSON.parse(linkRow.template_data) : null;
+
+  // 6. Auto-refresh check
   const isAutoRefreshOn = (link.auto_refresh_enabled === 1 || link.auto_refresh_enabled === true);
-  
-  return Response.json({
+
+  // 7. Response બનાવો
+  const response = {
     template: tpl ? { html_content: tpl.html_content } : null,
     assets: {
       title: (pack.titles || [])[0] || '',
       image: (pack.images || [])[0] || '',
     },
-    ad_config: ad,
+    ad_config: adConfig,  // ← અહીં ad_config આવવું જોઈએ
     ad_delay: link.ad_delay_enabled
       ? { enabled: true, min: link.ad_delay_min || 3, max: link.ad_delay_max || 8 }
       : null,
-      
-    // ✅ અહીં strict check મૂક્યો છે
-    auto_refresh: isAutoRefreshOn 
+    auto_refresh: isAutoRefreshOn
       ? {
           enabled: true,
           min: link.auto_refresh_min || 5,
           max: link.auto_refresh_max || 15,
           config_id: configId,
         }
-      : null, // જો OFF હોય તો null આવશે
-      
-  }, { headers });
+      : null,
+  };
+
+  return Response.json(response, { headers });
 }
 
 // ✅ API: Next Clean URL (For auto-refresh)
