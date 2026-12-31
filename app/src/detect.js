@@ -230,7 +230,6 @@ export async function publicRender(req, env, url, configId) {
     WHERE l.id = ? AND l.is_active = 1`).bind(configId).first();
 
   if (!linkRow) {
-    console.log('[API] Link not found:', configId);
     return Response.json({ error: 'not found' }, { status: 404, headers });
   }
 
@@ -243,12 +242,15 @@ export async function publicRender(req, env, url, configId) {
 
   // 2. Handshake verify
   const bkt = url.searchParams.get('t') || '';
-  if (link.handshake_mode && !(await verifyHandshake(env, bkt, configId, ip))) {
+  const tokenValid = await verifyHandshake(env, bkt, configId, ip);
+  if (link.handshake_mode === 'enforce' && !tokenValid) {
     return Response.json(
       { error: 'blocked', redirect_url: link.fallback_config.global_fallback_url || null },
       { status: 403, headers }
     );
   }
+  // monitor mode: token fail થાય તો પણ overlay render કરો (ફક્ત log)
+  if (!tokenValid) console.log('[handshake] monitor: invalid token for', configId);
 
   // 3. Meta UA verify
   const ua = req.headers.get('User-Agent') || '';
@@ -265,13 +267,6 @@ export async function publicRender(req, env, url, configId) {
   if (linkRow.ad_data) {
     try {
       adConfig = JSON.parse(linkRow.ad_data);
-      console.log('[API] Ad Config loaded:', {
-        ca_pub_id: adConfig.ca_pub_id,
-        has_slot_1: !!adConfig.ad_slot_1,
-        has_slot_2: !!adConfig.ad_slot_2,
-        opacity: adConfig.opacity,
-        ad_type: adConfig.ad_type || 'default'
-      });
     } catch (e) {
       console.error('[API] Failed to parse ad_data:', e);
     }

@@ -123,20 +123,38 @@ async function update(env, user, link, body) {
   return shape(await ownLink(env, user, link.id));
 }
 
+// ✅ Boolean coercion — true/false, 1/0, "1"/"0", "true"/"false" બધું ચાલશે
+const bool = z
+  .union([z.boolean(), z.number(), z.string()])
+  .transform((v) => {
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'number') return v !== 0;
+    return ['1', 'true', 'on', 'yes'].includes(String(v).trim().toLowerCase());
+  });
+
+// ✅ handshake_mode — 'enforce'/'monitor' અથવા boolean બંને accept કરે
+const handshakeMode = z
+  .union([z.enum(['monitor', 'enforce']), bool])
+  .transform((v) => (v === 'enforce' || v === true ? 'enforce' : 'monitor'));
+
 const Routing = z.object({
-  enabled: z.boolean(), destination_pool_id: z.string().nullish(), asset_pool_id: z.string().nullish(), ad_config_id: z.string().nullish(),
+  enabled: bool,
+  destination_pool_id: z.string().nullish(),
+  asset_pool_id: z.string().nullish(),
+  ad_config_id: z.string().nullish(),
   template_ids: z.array(z.string()).max(50).default([]),
   param_key: z.string().trim().max(100).default('gas'),
   param_value: z.string().trim().max(100).default('mrd'),
   referrer_whitelist: z.array(z.string().trim().min(1).max(200)).max(200).default([]),
-  auto_refresh_enabled: z.boolean().default(false),
-  auto_refresh_min: z.number().int().min(1).max(3600).default(5),
-  auto_refresh_max: z.number().int().min(1).max(3600).default(15),
-  ad_delay_enabled: z.boolean().default(false),
-  ad_delay_min: z.number().int().min(1).max(600).default(3),
-  ad_delay_max: z.number().int().min(1).max(600).default(8),
-  handshake_mode: z.enum(['monitor', 'enforce']).default('monitor'),
-}).refine((r) => !r.enabled || r.destination_pool_id, { path: ['destination_pool_id'], message: 'Pick a destination pool' })
+  auto_refresh_enabled: bool.default(false),
+  auto_refresh_min: z.coerce.number().int().min(1).max(3600).default(5),
+  auto_refresh_max: z.coerce.number().int().min(1).max(3600).default(15),
+  ad_delay_enabled: bool.default(false),
+  ad_delay_min: z.coerce.number().int().min(1).max(600).default(3),
+  ad_delay_max: z.coerce.number().int().min(1).max(600).default(8),
+  handshake_mode: handshakeMode.default('monitor'),
+})
+  .refine((r) => !r.enabled || r.destination_pool_id, { path: ['destination_pool_id'], message: 'Pick a destination pool' })
   .refine((r) => !r.auto_refresh_enabled || r.auto_refresh_max >= r.auto_refresh_min, { path: ['auto_refresh_max'], message: 'Max must be at least the min' })
   .refine((r) => !r.ad_delay_enabled || r.ad_delay_max >= r.ad_delay_min, { path: ['ad_delay_max'], message: 'Max must be at least the min' });
 
@@ -167,20 +185,48 @@ async function routing(env, user, link, sub, method, body) {
         auto_refresh_enabled=excluded.auto_refresh_enabled, auto_refresh_min=excluded.auto_refresh_min, auto_refresh_max=excluded.auto_refresh_max,
         ad_delay_enabled=excluded.ad_delay_enabled, ad_delay_min=excluded.ad_delay_min, ad_delay_max=excluded.ad_delay_max,
         handshake_mode=excluded.handshake_mode`)
-      .bind(link.id, uuid(), +r.enabled, r.destination_pool_id ?? null, r.asset_pool_id ?? null, r.ad_config_id ?? null, JSON.stringify(ids),
+      .bind(
+        link.id, uuid(),
+        r.enabled ? 1 : 0,
+        r.destination_pool_id ?? null,
+        r.asset_pool_id ?? null,
+        r.ad_config_id ?? null,
+        JSON.stringify(ids),
         r.param_key, r.param_value, JSON.stringify(r.referrer_whitelist),
-        +r.auto_refresh_enabled, r.auto_refresh_min, r.auto_refresh_max,
-        +r.ad_delay_enabled, r.ad_delay_min, r.ad_delay_max, r.handshake_mode).run();
+        r.auto_refresh_enabled ? 1 : 0, r.auto_refresh_min, r.auto_refresh_max,
+        r.ad_delay_enabled ? 1 : 0, r.ad_delay_min, r.ad_delay_max,
+        r.handshake_mode
+      ).run();
     await purge(env, link.short_code);
   } else if (method === 'DELETE') {
     await env.DB.prepare('DELETE FROM link_routing WHERE link_id = ?').bind(link.id).run();
     await purge(env, link.short_code);
     return { success: true };
   } else if (method !== 'GET') throw new Fail(404, 'Not found');
+
   const row = await env.DB.prepare('SELECT * FROM link_routing WHERE link_id = ?').bind(link.id).first();
-  if (!row) return { id: '', enabled: false, param_key: 'gas', param_value: 'mrd', referrer_whitelist: [], auto_refresh_enabled: false, auto_refresh_min: 5, auto_refresh_max: 15, ad_delay_enabled: false, ad_delay_min: 3, ad_delay_max: 8, handshake_mode: 'monitor' };
+
+  // ✅ FIX: no-row default પણ boolean સાથે
+  if (!row) return {
+    id: '', enabled: false,
+    destination_pool_id: null, asset_pool_id: null, ad_config_id: null,
+    template_ids: [], param_key: 'gas', param_value: 'mrd', referrer_whitelist: [],
+    auto_refresh_enabled: false, auto_refresh_min: 5, auto_refresh_max: 15,
+    ad_delay_enabled: false, ad_delay_min: 3, ad_delay_max: 8,
+    handshake_mode: 'monitor', require_handshake: false,
+  };
+
   const { link_id, ...rest } = row;
-  return { ...rest, enabled: !!row.enabled, template_ids: JSON.parse(row.template_ids), referrer_whitelist: JSON.parse(row.referrer_whitelist) };
+  // ✅ FIX: બધા integer fields → boolean (toggle નું મુખ્ય કારણ)
+  return {
+    ...rest,
+    enabled: !!row.enabled,
+    auto_refresh_enabled: !!row.auto_refresh_enabled,   // ← 1/0 → true/false
+    ad_delay_enabled: !!row.ad_delay_enabled,           // ← 1/0 → true/false
+    require_handshake: row.handshake_mode === 'enforce', // ← toggle માટે boolean alias
+    template_ids: JSON.parse(row.template_ids),
+    referrer_whitelist: JSON.parse(row.referrer_whitelist),
+  };
 }
 
 /** Aggregate handshake outcomes for the coverage widget. */
