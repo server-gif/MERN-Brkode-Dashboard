@@ -5,7 +5,7 @@
 (() => {
   if (!navigator.userAgentData?.brands.some((b) => b.brand === 'Chromium')) return;
   if (matchMedia('(prefers-reduced-transparency: reduce)').matches) return;
-  const PANES = 'header.sticky, #main .bg-surface.border, .p-dialog, .p-menu-overlay, .p-select-overlay, .p-multiselect-overlay, .p-popover, .p-autocomplete-overlay, .p-datepicker-panel';
+  const PANES = 'header.sticky, #app > .bg-surface-app .shadow-elevated.bg-surface, #main .bg-surface.border, .p-dialog, .p-menu-overlay, .p-select-overlay, .p-multiselect-overlay, .p-popover, .p-autocomplete-overlay, .p-datepicker-panel';
   // Main buttons too. Inside a card or dialog there is nothing to bend, so scan() skips those.
   const PLAIN = ['text', 'outlined', 'link', 'secondary', 'danger', 'success', 'info', 'warn', 'help', 'contrast'].map((k) => `.p-button-${k}`).join();
   const BUTTONS = `#main .p-button:not(${PLAIN})`;

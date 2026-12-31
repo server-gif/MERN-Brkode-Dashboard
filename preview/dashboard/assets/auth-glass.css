@@ -1,0 +1,98 @@
+/* Glass look for the sign-in and sign-up pages. Appearance only: remove the <link> in
+   index.html to go back to the original. Colours come from the --dg-* variables in
+   dashboard-glass.css, so load it first. The page root below is the one AuthLayout draws. */
+:root {
+  --ag-orbs:
+    radial-gradient(circle 170px at calc(50% - 215px) calc(50% - 165px), rgb(139 92 246 / .5) 0 35%, transparent 100%),
+    radial-gradient(circle 190px at calc(50% + 220px) calc(50% + 170px), rgb(59 130 246 / .42) 0 35%, transparent 100%),
+    radial-gradient(circle 120px at calc(50% + 235px) calc(50% - 150px), rgb(45 190 210 / .34) 0 30%, transparent 100%);
+  --ag-rim: rgb(255 255 255 / .7);
+}
+:root.dark {
+  --ag-orbs:
+    radial-gradient(circle 180px at calc(50% - 215px) calc(50% - 165px), rgb(124 58 237 / .62) 0 30%, transparent 100%),
+    radial-gradient(circle 200px at calc(50% + 220px) calc(50% + 170px), rgb(59 110 246 / .46) 0 30%, transparent 100%),
+    radial-gradient(circle 120px at calc(50% + 235px) calc(50% - 150px), rgb(34 170 200 / .3) 0 30%, transparent 100%);
+  --ag-rim: rgb(255 255 255 / .16);
+}
+
+/* The page: same colours as the dashboard, plus pools of light behind the card for the glass to pick up. */
+#app > .bg-surface-app.overflow-hidden {
+  --p-text-color: var(--dg-text);
+  --p-text-muted-color: var(--dg-muted);
+  --p-form-field-color: var(--dg-text);
+  --p-form-field-icon-color: var(--dg-muted);
+  background: transparent;
+}
+#app > .bg-surface-app.overflow-hidden::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: var(--ag-orbs);
+}
+/* The strip that hides scrolled content above the dashboard header has no use here. */
+body:has(#app > .bg-surface-app.overflow-hidden)::after { display: none; }
+
+/* The card */
+#app > .bg-surface-app .shadow-elevated.bg-surface {
+  border-color: var(--ag-rim);
+  border-radius: 24px;
+  background: var(--dg-sheen), var(--dg-modal);
+  background-origin: border-box;
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) var(--dg-lens, ) saturate(140%);
+  box-shadow: 0 28px 64px -22px var(--dg-shadow);
+}
+#app > .bg-surface-app.overflow-hidden :is(.text-ink, .text-ink-hover) { color: var(--dg-text); }
+#app > .bg-surface-app.overflow-hidden .text-ink-muted { color: var(--dg-muted); }
+#app > .bg-surface-app.overflow-hidden a.text-primary { color: var(--dg-accent); }
+
+/* Logo tile */
+#app > .bg-surface-app.overflow-hidden .bg-primary {
+  border-radius: 13px;
+  color: var(--dg-ink);
+  background: var(--dg-gloss), var(--dg-tint);
+  box-shadow: var(--dg-glow);
+}
+
+/* Fields. Focus and error borders stay as they were. */
+#app > .bg-surface-app .shadow-elevated .p-inputtext {
+  border-radius: 12px;
+  background: var(--dg-well), var(--dg-field);
+  background-origin: border-box;
+}
+#app > .bg-surface-app .shadow-elevated .p-inputtext:not(.p-invalid, :focus) { border-color: transparent; box-shadow: none; }
+/* A saved password makes the browser paint the field a solid colour; hold that off. */
+#app > .bg-surface-app .shadow-elevated .p-inputtext:autofill {
+  -webkit-text-fill-color: var(--dg-text);
+  caret-color: var(--dg-text);
+  transition: background-color 99999s;
+}
+
+/* Show-password eye: strong enough to see on the tinted field. */
+#app > .bg-surface-app .shadow-elevated .p-password-toggle-mask-icon { color: var(--dg-muted); }
+
+/* Sign in / Create account: the violet glass button of the dashboard. */
+#app > .bg-surface-app .shadow-elevated .p-button[type="submit"] {
+  color: var(--dg-ink);
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--dg-gloss), var(--dg-tint);
+  background-origin: border-box;
+  box-shadow: var(--dg-glow);
+}
+#app > .bg-surface-app .shadow-elevated .p-button[type="submit"]:not(:disabled):hover {
+  filter: brightness(1.08) saturate(1.1);
+  box-shadow: var(--dg-lift), 0 12px 26px -12px rgb(124 58 237 / .8);
+}
+
+/* Theme switch */
+#app > .bg-surface-app.overflow-hidden .p-button.p-button-icon-only {
+  color: var(--dg-text);
+  background: var(--dg-gloss), var(--dg-clear);
+  background-origin: border-box;
+}
+#app > .bg-surface-app.overflow-hidden .p-button.p-button-icon-only:hover { filter: brightness(1.06) saturate(1.3); }
+
+/* People who turn transparency off get a plain page and solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --ag-orbs: none; --ag-rim: var(--dg-line); }
+}
