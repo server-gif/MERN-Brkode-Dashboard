@@ -124,22 +124,8 @@ export function gate(rules, v, url) {
     // 1. meta.allowed true હોવું જોઈએ (જેમાં Mobile Hints, UA, અને Meta Evidence ચેક થઈ ચૂક્યા છે)
     // 2. meta.metaBrowser ચોક્કસપણે Facebook, Instagram કે WhatsApp હોવું જોઈએ
     const isAllowed = meta?.allowed === true && ["Facebook", "Instagram", "WhatsApp"].includes(meta?.metaBrowser);
- 
-    // Debugging માટે Console Log (તમે ચેક કરી શકો છો કે શા માટે pass/fail થયું)
-    console.log("🚀 ~ gate ~ Meta Check:", {
-      isAllowed: isAllowed,
-      browser: meta?.metaBrowser,
-      reason: meta?.via,
-      spoofSuspected: meta?.spoofSuspected,
-      strongHints: meta?.tests?.strongMobileHints
-    });
- 
-    // If detection fails, do not provide external targets
-    if (!isAllowed) {
-      return "meta_blocked";
-    }
 
-  // If detection fails, do not provide external targets
+  // // If detection fails, do not provide external targets
   if (!isAllowed) {
     return "meta_blocked";
   }
@@ -150,4 +136,178 @@ export function gate(rules, v, url) {
   const proxy = rules.proxy_detection;
   if (proxy?.enabled && proxy.action !== 'allow' && v.is_proxy) return 'proxy_detected';
   return 'allowed';
+}
+
+
+
+// Helper for local/production secret
+async function getSecret(env) {
+  if (!env.SECRETS) {
+    if (!globalThis.__localSecret) {
+      globalThis.__localSecret = 'local-dev-secret-' + crypto.randomUUID();
+    }
+    return globalThis.__localSecret;
+  }
+  let secret = await env.SECRETS.get('handshake_secret');
+  if (!secret) {
+    secret = crypto.randomUUID() + crypto.randomUUID();
+    await env.SECRETS.put('handshake_secret', secret);
+  }
+  return secret;
+}
+
+export async function makeHandshake(env, link, req) {
+  try {
+    const secret = await getSecret(env);
+    const ip = req.headers.get('CF-Connecting-IP') || '127.0.0.1';
+    const exp = Date.now() + 10 * 60 * 1000; // 10 min valid
+    const payload = `${link.id}.${exp}.${ip}`;
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+    const sigHex = [...new Uint8Array(sig)]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `${exp}.${sigHex}`;
+  } catch (e) {
+    console.error('handshake fail', e);
+    return '';
+  }
+}
+
+export async function verifyHandshake(env, token, linkId, ip) {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [expStr, sigHex] = parts;
+  const exp = Number(expStr);
+  if (!exp || Date.now() > exp) return false;
+
+  const secret = await getSecret(env);
+  const payload = `${linkId}.${exp}.${ip}`;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  const expected = [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return expected === sigHex;
+}
+
+// ✅ API: Render Data (Called by destination site)
+export async function publicRender(req, env, url, configId) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store',
+  };
+  const ip = req.headers.get('CF-Connecting-IP') || '';
+
+  const row = await env.DB.prepare(`
+    SELECT l.id, l.user_id, l.rules, l.fallback_config,
+           r.enabled AS routing, r.param_key, r.param_value,
+           r.handshake_mode, r.ad_config_id, r.asset_pool_id, r.template_ids,
+           r.auto_refresh_enabled, r.auto_refresh_min, r.auto_refresh_max,
+           r.ad_delay_enabled, r.ad_delay_min, r.ad_delay_max,
+           a.data AS ad_data, s.data AS asset_data,
+           (SELECT t.data FROM templates t WHERE t.user_id = l.user_id AND t.id IN (
+             SELECT value FROM json_each(r.template_ids)
+           ) LIMIT 1) AS template_data
+    FROM links l LEFT JOIN link_routing r ON r.link_id = l.id
+    LEFT JOIN ad_configs a ON a.id = r.ad_config_id
+    LEFT JOIN assets s ON s.id = r.asset_pool_id
+    WHERE l.id = ? AND l.is_active = 1`).bind(configId).first();
+
+  if (!row) return Response.json({ error: 'not found' }, { status: 404, headers });
+
+  const link = {
+    ...row,
+    rules: JSON.parse(row.rules),
+    fallback_config: JSON.parse(row.fallback_config || '{}'),
+    template_ids: JSON.parse(row.template_ids || '[]'),
+  };
+
+  // Verify handshake token
+  const bkt = url.searchParams.get('t') || '';
+  if (link.handshake_mode && !(await verifyHandshake(env, bkt, configId, ip))) {
+    return Response.json(
+      { error: 'blocked', redirect_url: link.fallback_config.global_fallback_url || null },
+      { status: 403, headers }
+    );
+  }
+
+  // Verify Meta UA
+  const ua = req.headers.get('User-Agent') || '';
+  const isMetaUA = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp\//i.test(ua);
+  if (!isMetaUA) {
+    return Response.json(
+      { error: 'not meta', redirect_url: link.fallback_config.global_fallback_url || null },
+      { status: 403, headers }
+    );
+  }
+
+  const ad = row.ad_data ? JSON.parse(row.ad_data) : null;
+  const pack = row.asset_data ? JSON.parse(row.asset_data) : {};
+  const tpl = row.template_data ? JSON.parse(row.template_data) : null;
+
+  // ✅ Auto-refresh: Admin માંથી ON/OFF ચેક કરો
+  // DB માં auto_refresh_enabled 1 અથવા true હોય તો જ data મોકલો, નહીંતર null
+  const isAutoRefreshOn = (link.auto_refresh_enabled === 1 || link.auto_refresh_enabled === true);
+  
+  return Response.json({
+    template: tpl ? { html_content: tpl.html_content } : null,
+    assets: {
+      title: (pack.titles || [])[0] || '',
+      image: (pack.images || [])[0] || '',
+    },
+    ad_config: ad,
+    ad_delay: link.ad_delay_enabled
+      ? { enabled: true, min: link.ad_delay_min || 3, max: link.ad_delay_max || 8 }
+      : null,
+      
+    // ✅ અહીં strict check મૂક્યો છે
+    auto_refresh: isAutoRefreshOn 
+      ? {
+          enabled: true,
+          min: link.auto_refresh_min || 5,
+          max: link.auto_refresh_max || 15,
+          config_id: configId,
+        }
+      : null, // જો OFF હોય તો null આવશે
+      
+  }, { headers });
+}
+
+// ✅ API: Next Clean URL (For auto-refresh)
+export async function nextCleanUrl(env, url, configId) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+  };
+
+  const r = await env.DB.prepare(`
+    SELECT d.url FROM destination_urls d
+    JOIN link_routing r ON r.destination_pool_id = d.destination_id
+    WHERE r.link_id = ? ORDER BY RANDOM() LIMIT 1`).bind(configId).first();
+
+  const t = r ? new URL(r.url) : null;
+  if (t) {
+    t.searchParams.set('design', 'mojok');
+    t.searchParams.set('cid', configId);
+  }
+
+  return Response.json(
+    { redirect_url: t ? t.href : null },
+    { headers }
+  );
 }

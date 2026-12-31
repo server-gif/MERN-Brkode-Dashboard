@@ -1,7 +1,8 @@
 import qrcode from 'qrcode-generator';
 import { escapeHtml, uuid } from './lib.js';
-import { gate, visitor } from './detect.js';
+import { gate, visitor , makeHandshake } from './detect.js';
 import { landing, overlayDecision } from './landing.js';
+
 
 export const cacheKey = (code) => `link:${code}`;
 
@@ -74,24 +75,56 @@ export async function redirect(req, env, ctx, url, code, isPrimary) {
   return req.method === 'HEAD' ? new Response(null, res) : res;
 }
 
+// async function destination(env, link, req, url, isPrimary) {
+//   if (!link.routing) return go(link.original_url);
+//   const pooled = link.destination_pool_id && await env.DB.prepare('SELECT url FROM destination_urls WHERE destination_id = ? ORDER BY RANDOM() LIMIT 1').bind(link.destination_pool_id).first();
+//   const target = pooled?.url ?? link.original_url;
+//   const wantsPage = link.template_ids.length || link.asset_pool_id || link.ad_config_id;
+//   if (!wantsPage) return go(target);
+//   const decision = await overlayDecision(link, req, url);
+//   if (!decision.show) {
+//     const pf = link.rules.paid_filter;
+//     if (pf?.enabled) {
+//       // Paid filter is on: the trigger param is present (gate passed) but the
+//       // visitor is not coming from Meta. Send to the real destination —
+//       // matching brotherkode.com where non-Meta paid traffic reaches the offer.
+//       return go(target);
+//     }
+//     // No paid filter: show the clean (ad-free) template for direct/manual visits.
+//   }
+//   return landing(env, link, target, req, url, isPrimary, decision);
+// }
+
+
+
 async function destination(env, link, req, url, isPrimary) {
   if (!link.routing) return go(link.original_url);
-  const pooled = link.destination_pool_id && await env.DB.prepare('SELECT url FROM destination_urls WHERE destination_id = ? ORDER BY RANDOM() LIMIT 1').bind(link.destination_pool_id).first();
+
+  const pooled = link.destination_pool_id &&
+    await env.DB.prepare(
+      'SELECT url FROM destination_urls WHERE destination_id = ? ORDER BY RANDOM() LIMIT 1'
+    ).bind(link.destination_pool_id).first();
+
   const target = pooled?.url ?? link.original_url;
-  const wantsPage = link.template_ids.length || link.asset_pool_id || link.ad_config_id;
-  if (!wantsPage) return go(target);
   const decision = await overlayDecision(link, req, url);
-  if (!decision.show) {
-    const pf = link.rules.paid_filter;
-    if (pf?.enabled) {
-      // Paid filter is on: the trigger param is present (gate passed) but the
-      // visitor is not coming from Meta. Send to the real destination —
-      // matching brotherkode.com where non-Meta paid traffic reaches the offer.
-      return go(target);
+
+  if (decision.show) {
+    const t = new URL(target);
+    // Trigger param
+    t.searchParams.set(link.param_key || 'design', link.param_value || 'mojok');
+    // configId (link નો UUID)
+    t.searchParams.set('cid', link.id);
+    // Handshake token
+    try {
+      const bkt = await makeHandshake(env, link, req);
+      if (bkt) t.searchParams.set('bkt', bkt);
+    } catch (e) {
+      console.warn('Handshake generation failed:', e.message);
     }
-    // No paid filter: show the clean (ad-free) template for direct/manual visits.
+    return go(t.href);
   }
-  return landing(env, link, target, req, url, isPrimary, decision);
+
+  return go(target);
 }
 
 async function record(env, url, req, link, v, reason, handshakeOutcome) {

@@ -18,6 +18,8 @@ import {
 } from "./content.js";
 import { page, redirect, saveClicks } from "./redirect.js";
 import { UAParser } from "ua-parser-js";
+import { publicRender, nextCleanUrl } from './detect.js';
+
 
 async function api(req, env, url) {
   const parts = url.pathname
@@ -86,23 +88,55 @@ async function asset(req, env, url) {
   return res;
 }
 
+// async function route(req, env, ctx, url) {
+//   const path = url.pathname,
+//     isPrimary = !env.PRIMARY_HOST || url.host === env.PRIMARY_HOST;
+//   if (path === "/health")
+//     return json({ status: "ok", instance: await instanceId(env) });
+//   if (isPrimary) {
+//     if (path.startsWith("/api/v1/")) return api(req, env, url);
+//     if (path === "/" || path === "/dashboard" || path.startsWith("/dashboard/"))
+//       return asset(req, env, url);
+//     const image = /^\/api\/public\/content-image\/([0-9a-f-]{36})\.png$/.exec(
+//       path,
+//     );
+//     if (image)
+//       return (
+//         (await contentImage(env, image[1])) ?? page(404, "Image not found", "")
+//       );
+//   }
+//   const code = /^\/([A-Za-z0-9]{1,50})\/?$/.exec(path)?.[1];
+//   if (code && (req.method === "GET" || req.method === "HEAD"))
+//     return redirect(req, env, ctx, url, code, isPrimary);
+//   return page(404, "Page not found", "Check the address and try again.");
+// }
+
+
+
 async function route(req, env, ctx, url) {
   const path = url.pathname,
     isPrimary = !env.PRIMARY_HOST || url.host === env.PRIMARY_HOST;
+
   if (path === "/health")
     return json({ status: "ok", instance: await instanceId(env) });
+
   if (isPrimary) {
     if (path.startsWith("/api/v1/")) return api(req, env, url);
     if (path === "/" || path === "/dashboard" || path.startsWith("/dashboard/"))
       return asset(req, env, url);
-    const image = /^\/api\/public\/content-image\/([0-9a-f-]{36})\.png$/.exec(
-      path,
-    );
+
+    const image = /^\/api\/public\/content-image\/([0-9a-f-]{36})\.png$/.exec(path);
     if (image)
-      return (
-        (await contentImage(env, image[1])) ?? page(404, "Image not found", "")
-      );
+      return (await contentImage(env, image[1])) ?? page(404, "Image not found", "");
+
+    // ✅ નવા endpoints
+    const render = /^\/api\/public\/render\/([0-9a-f-]{36})$/.exec(path);
+    if (render) return publicRender(req, env, url, render[1]);
+
+    const nextUrl = /^\/api\/public\/next-clean-url\/([0-9a-f-]{36})$/.exec(path);
+    if (nextUrl) return nextCleanUrl(env, url, nextUrl[1]);
   }
+
   const code = /^\/([A-Za-z0-9]{1,50})\/?$/.exec(path)?.[1];
   if (code && (req.method === "GET" || req.method === "HEAD"))
     return redirect(req, env, ctx, url, code, isPrimary);
@@ -210,7 +244,6 @@ export default {
   async fetch(req, env, ctx) {
     // Meta detection runs directly on API request
     const meta = detectMetaBrowserServer(req);
-    console.log("🚀 ~ fetch ~ meta:", meta);
     req.userDataset = meta;
 
     const url = new URL(req.url);
